@@ -1,0 +1,1053 @@
+<Window x:Class="Win11UpdateChecker.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:conv="clr-namespace:Win11UpdateChecker.Converters"
+        Title="Windows 11 Update Checker"
+        Width="1380" Height="840"
+        MinWidth="1080" MinHeight="680"
+        WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource AppBackgroundBrush}"
+        Foreground="{DynamicResource TextPrimaryBrush}">
+
+    <Window.Resources>
+        <conv:AppStatusToBackgroundConverter x:Key="AppStatusBg" />
+        <conv:AppStatusToForegroundConverter x:Key="AppStatusFg" />
+        <conv:DriverStatusToBackgroundConverter x:Key="DriverStatusBg" />
+        <conv:DriverStatusToForegroundConverter x:Key="DriverStatusFg" />
+        <conv:BoolToVisibilityConverter x:Key="BoolToVis" />
+        <conv:IntEqualsToVisibilityConverter x:Key="TabVis" />
+        <conv:IntEqualsBoolConverter x:Key="TabChecked" />
+        <conv:LogLevelToForegroundConverter x:Key="LogLevelFg" />
+    </Window.Resources>
+
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="252" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <!-- ==================== LEFT NAVIGATION RAIL ==================== -->
+        <Border Grid.Column="0"
+                Background="{DynamicResource SidebarBackgroundBrush}"
+                BorderBrush="{DynamicResource BorderBrushSubtle}"
+                BorderThickness="0,0,1,0">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <!-- App Brand Header -->
+                <StackPanel Grid.Row="0" Margin="16,18,16,14">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border Width="34" Height="34" CornerRadius="8" Background="{DynamicResource AccentSoftBrush}" Margin="0,0,10,0">
+                            <TextBlock Text="↻" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Win11 Update" FontSize="15.5" FontWeight="Bold" />
+                            <TextBlock Text="Checker &amp; Hub" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" />
+                        </StackPanel>
+                    </StackPanel>
+
+                    <WrapPanel Margin="0,12,0,0">
+                        <Border Background="{DynamicResource SuccessSoftBrush}" CornerRadius="5" Padding="8,3" Margin="0,0,6,4">
+                            <TextBlock Text="{Binding AdminBadgeText}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource SuccessBrush}" />
+                        </Border>
+                        <Border Background="{DynamicResource AccentSoftBrush}" CornerRadius="5" Padding="8,3" Margin="0,0,0,4">
+                            <TextBlock Text="{Binding WingetBadgeText}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" />
+                        </Border>
+                    </WrapPanel>
+                </StackPanel>
+
+                <!-- Navigation Tabs (8 Tabs) -->
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="4,0">
+                        <RadioButton Style="{StaticResource NavItemStyle}" GroupName="MainNav"
+                                     IsChecked="{Binding SelectedTabIndex, Converter={StaticResource TabChecked}, ConverterParameter=0}">
+                            <TextBlock Text="⊞   Dashboard" />
+                        </RadioButton>
+
+                        <RadioButton Style="{StaticResource NavItemStyle}" GroupName="MainNav"
+                                     IsChecked="{Binding SelectedTabIndex, Converter={StaticResource TabChecked}, ConverterParameter=1}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="📦  Applications" VerticalAlignment="Center" />
+                                <Border Grid.Column="1" Background="{DynamicResource WarningSoftBrush}" CornerRadius="10" Padding="7,1" Margin="8,0,0,0">
+                                    <TextBlock Text="{Binding AppsUpdateCount}" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource WarningBrush}" />
+                                </Border>
+                            </Grid>
+                        </RadioButton>
+
+                        <RadioButton Style="{StaticResource NavItemStyle}" GroupName="MainNav"
+                                     IsChecked="{Binding SelectedTabIndex, Converter={StaticResource TabChecked}, ConverterParameter=2}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="⚙   Drivers &amp; Devices" VerticalAlignment="Center" />
+                                <Border Grid.Column="1" Background="{DynamicResource InfoSoftBrush}" CornerRadius="10" Padding="7,1" Margin="8,0,0,0">
+                                    <TextBlock Text="{Binding DriversProposedCount}" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource InfoBrush}" />
+                                </Border>
+                            </Grid>
+                        </RadioButton>
+
+                        <RadioButton Style="{StaticResource NavItemStyle}" GroupName="MainNav"
+                                     IsChecked="{Binding SelectedTabIndex, Converter={StaticResource TabChecked}, ConverterParameter=3}">
+                            <TextBlock Text="🔎  Discover Catalog" />
+                        </RadioButton>
+
+                        <RadioButton Style="{StaticResource NavItemStyle}" GroupName="MainNav"
+                                     IsChecked="{Binding SelectedTabIndex, Converter={StaticResource TabChecked}, ConverterParameter=4}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="⭐  Recommended Setup" VerticalAlignment="Center" />
+                                <Border Grid.Column="1" Background="{DynamicResource AccentSoftBrush}" CornerRadius="10" Padding="7,1" Margin="8,0,0,0">
+                                    <TextBlock Text="{Binding RecommendedTotalCount}" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" />
+                                </Border>
+                            </Grid>
+                        </RadioButton>
+
+                        <RadioButton Style="{StaticResource NavItemStyle}" GroupName="MainNav"
+                                     IsChecked="{Binding SelectedTabIndex, Converter={StaticResource TabChecked}, ConverterParameter=5}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="🔒  Windows 11 OS" VerticalAlignment="Center" />
+                                <Border Grid.Column="1" Background="{DynamicResource WarningSoftBrush}" CornerRadius="10" Padding="7,1" Margin="8,0,0,0">
+                                    <TextBlock Text="{Binding WindowsUpdatesCount}" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource WarningBrush}" />
+                                </Border>
+                            </Grid>
+                        </RadioButton>
+
+                        <RadioButton Style="{StaticResource NavItemStyle}" GroupName="MainNav"
+                                     IsChecked="{Binding SelectedTabIndex, Converter={StaticResource TabChecked}, ConverterParameter=6}">
+                            <TextBlock Text="💻  System Info" />
+                        </RadioButton>
+
+                        <Separator Margin="14,10" Background="{DynamicResource BorderBrushSubtle}" />
+
+                        <RadioButton Style="{StaticResource NavItemStyle}" GroupName="MainNav"
+                                     IsChecked="{Binding SelectedTabIndex, Converter={StaticResource TabChecked}, ConverterParameter=7}">
+                            <TextBlock Text="☰   Options" />
+                        </RadioButton>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- Bottom Sidebar Quick Info -->
+                <Border Grid.Row="2" Margin="12" Padding="12" CornerRadius="8"
+                        Background="{DynamicResource CardBackgroundBrush}"
+                        BorderBrush="{DynamicResource BorderBrushSubtle}" BorderThickness="1">
+                    <StackPanel>
+                        <TextBlock Text="{Binding WindowsVersionLabel}" FontSize="11.5" FontWeight="SemiBold" />
+                        <TextBlock Text="On-demand mode · No background tasks" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" Margin="0,3,0,8" TextWrapping="Wrap" />
+                        <Button Content="🛡 Create Restore Point" Style="{StaticResource CompactButtonStyle}" Command="{Binding CreateRestorePointNowCommand}" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </Border>
+
+        <!-- ==================== MAIN CONTENT + STATUS FOOTER ==================== -->
+        <Grid Grid.Column="1">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- MAIN TAB CONTENT AREA -->
+            <Grid Grid.Row="0" Margin="24,20,24,14">
+
+                <!-- ========== TAB 0: DASHBOARD ========== -->
+                <Grid Visibility="{Binding SelectedTabIndex, Converter={StaticResource TabVis}, ConverterParameter=0}">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <Grid Grid.Row="0" Margin="0,0,0,18">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="System Update Dashboard" FontSize="24" FontWeight="Bold" />
+                            <TextBlock Text="{Binding LastScanSummary}" FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,4,0,0" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Content="Scan Apps" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,0" Command="{Binding ScanAppsCommand}" />
+                            <Button Content="Scan Drivers" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,0" Command="{Binding ScanDriversCommand}" />
+                            <Button Content="Full System Scan" Style="{StaticResource AccentButtonStyle}" Command="{Binding FullScanCommand}" />
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- 4 KPI Cards -->
+                    <UniformGrid Grid.Row="1" Columns="4" Margin="0,0,0,18">
+                        <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,12,0">
+                            <StackPanel>
+                                <TextBlock Text="APP UPDATES AVAILABLE" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextMutedBrush}" />
+                                <TextBlock Text="{Binding AppsUpdateCount}" FontSize="32" FontWeight="Bold" Foreground="{DynamicResource WarningBrush}" Margin="0,6,0,2" />
+                                <TextBlock FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}">
+                                    <Run Text="{Binding AppsTotalCount, Mode=OneWay}" />
+                                    <Run Text=" monitored · " />
+                                    <Run Text="{Binding AppsNotInstalledCount, Mode=OneWay}" />
+                                    <Run Text=" not installed" />
+                                </TextBlock>
+                                <Button Content="Open Applications →" Style="{StaticResource CompactButtonStyle}" HorizontalAlignment="Left" Margin="0,12,0,0"
+                                        Command="{Binding NavigateTabCommand}" CommandParameter="1" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,12,0">
+                            <StackPanel>
+                                <TextBlock Text="PROPOSED DRIVER UPDATES" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextMutedBrush}" />
+                                <TextBlock Text="{Binding DriversProposedCount}" FontSize="32" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" Margin="0,6,0,2" />
+                                <TextBlock FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}">
+                                    <Run Text="{Binding DriversTotalCount, Mode=OneWay}" />
+                                    <Run Text=" hardware devices scanned" />
+                                </TextBlock>
+                                <Button Content="Open Drivers →" Style="{StaticResource CompactButtonStyle}" HorizontalAlignment="Left" Margin="0,12,0,0"
+                                        Command="{Binding NavigateTabCommand}" CommandParameter="2" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,12,0"
+                                Visibility="{Binding ShowWindowsUpdatesOnDashboard, Converter={StaticResource BoolToVis}}">
+                            <StackPanel>
+                                <TextBlock Text="WINDOWS 11 OS (READ-ONLY)" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource WarningBrush}" />
+                                <TextBlock Text="{Binding WindowsUpdatesCount}" FontSize="32" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,6,0,2" />
+                                <TextBlock Text="Excluded · Manual management only" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
+                                <Button Content="Inspect Read-Only →" Style="{StaticResource CompactButtonStyle}" HorizontalAlignment="Left" Margin="0,12,0,0"
+                                        Command="{Binding NavigateTabCommand}" CommandParameter="5" />
+                            </StackPanel>
+                        </Border>
+
+                        <Border Style="{StaticResource CardBorderStyle}">
+                            <StackPanel>
+                                <TextBlock Text="RECOVERY PROTECTION" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource SuccessBrush}" />
+                                <TextBlock Text="Active" FontSize="26" FontWeight="Bold" Foreground="{DynamicResource SuccessBrush}" Margin="0,8,0,4" />
+                                <TextBlock Text="{Binding LatestRestorePointSummary}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                                <Button Content="Create Snapshot Now" Style="{StaticResource CompactButtonStyle}" HorizontalAlignment="Left" Margin="0,12,0,0"
+                                        Command="{Binding CreateRestorePointNowCommand}" />
+                            </StackPanel>
+                        </Border>
+                    </UniformGrid>
+
+                    <Grid Grid.Row="2" Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Action Needed — Pending App Updates &amp; Missing Tools Ready to Setup" FontSize="15.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        <Button Grid.Column="1" Content="Update All Available Apps" Style="{StaticResource AccentButtonStyle}" Command="{Binding UpdateAllAppsCommand}" />
+                    </Grid>
+
+                    <DataGrid Grid.Row="3" ItemsSource="{Binding ActionableAppsView}">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Application" Binding="{Binding Name}" Width="1.6*" />
+                            <DataGridTextColumn Header="Category" Binding="{Binding Category}" Width="1.1*" />
+                            <DataGridTemplateColumn Header="Status" Width="135">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <Border Background="{Binding Status, Converter={StaticResource AppStatusBg}}" CornerRadius="5" Padding="8,3" HorizontalAlignment="Left">
+                                            <TextBlock Text="{Binding StatusLabel}" FontSize="11.5" FontWeight="SemiBold" Foreground="{Binding Status, Converter={StaticResource AppStatusFg}}" />
+                                        </Border>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTextColumn Header="Installed" Binding="{Binding DisplayInstalledVersion}" Width="115" />
+                            <DataGridTextColumn Header="Latest" Binding="{Binding DisplayLatestVersion}" Width="115" />
+                            <DataGridTextColumn Header="Details" Binding="{Binding StatusDetail}" Width="2*" />
+                            <DataGridTemplateColumn Header="Action" Width="140">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <Button Content="{Binding ActionButtonText}"
+                                                Style="{StaticResource CompactAccentButtonStyle}"
+                                                Command="{Binding DataContext.AppPrimaryActionCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                CommandParameter="{Binding}" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Grid>
+
+                <!-- ========== TAB 1: APPLICATIONS ========== -->
+                <Grid Visibility="{Binding SelectedTabIndex, Converter={StaticResource TabVis}, ConverterParameter=1}">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <Grid Grid.Row="0" Margin="0,0,0,14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="Monitored Applications &amp; Portable Tools" FontSize="22" FontWeight="Bold" />
+                            <TextBlock Text="Updating a single app refreshes only that entry's version. Portable CLI tools (ffmpeg, yt-dlp) can be added directly to User PATH."
+                                       FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,0" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Content="🔍 Scan PC for Apps" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,0" Command="{Binding OpenDiscoveredAppsCommand}" />
+                            <Button Content="+ Add Custom" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,0" Command="{Binding AddCustomAppCommand}" />
+                            <Button Content="Update All" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,0" Command="{Binding UpdateAllAppsCommand}" />
+                            <Button Content="Check All Updates" Style="{StaticResource AccentButtonStyle}" Command="{Binding ScanAppsCommand}" />
+                        </StackPanel>
+                    </Grid>
+
+                    <Grid Grid.Row="1" Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="2*" />
+                            <ColumnDefinition Width="10" />
+                            <ColumnDefinition Width="190" />
+                            <ColumnDefinition Width="10" />
+                            <ColumnDefinition Width="170" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox Grid.Column="0" Text="{Binding AppSearchText, UpdateSourceTrigger=PropertyChanged}" ToolTip="Filter by app name, category, winget ID, or folder" />
+                        <ComboBox Grid.Column="2" ItemsSource="{Binding AllCategories}" SelectedItem="{Binding SelectedAppCategory}" />
+                        <ComboBox Grid.Column="4" ItemsSource="{Binding AppStatusFilters}" SelectedItem="{Binding SelectedAppStatusFilter}" />
+                    </Grid>
+
+                    <DataGrid Grid.Row="2" ItemsSource="{Binding AppsView}">
+                        <DataGrid.Columns>
+                            <DataGridTemplateColumn Header="Application" Width="1.5*">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13" />
+                                            <TextBlock Text="{Binding Category}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="Status" Width="135">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <Border Background="{Binding Status, Converter={StaticResource AppStatusBg}}" CornerRadius="5" Padding="8,3" HorizontalAlignment="Left" ToolTip="{Binding StatusDetail}">
+                                            <TextBlock Text="{Binding StatusLabel}" FontSize="11.5" FontWeight="SemiBold" Foreground="{Binding Status, Converter={StaticResource AppStatusFg}}" />
+                                        </Border>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTextColumn Header="Installed" Binding="{Binding DisplayInstalledVersion}" Width="115" />
+                            <DataGridTextColumn Header="Latest" Binding="{Binding DisplayLatestVersion}" Width="115" />
+                            <DataGridTextColumn Header="Location / Folder" Binding="{Binding DisplayInstallPath}" Width="1.5*" />
+                            <DataGridTemplateColumn Header="Actions" Width="315">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Orientation="Horizontal">
+                                            <Button Content="{Binding ActionButtonText}"
+                                                    Style="{StaticResource CompactAccentButtonStyle}"
+                                                    Margin="0,0,6,0"
+                                                    Command="{Binding DataContext.AppPrimaryActionCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}" />
+                                            <Button Content="+PATH" ToolTip="Ensure this app's folder is prioritized in User PATH"
+                                                    Style="{StaticResource CompactButtonStyle}"
+                                                    Margin="0,0,6,0"
+                                                    Command="{Binding DataContext.AddAppToPathCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}" />
+                                            <Button Content="📁" ToolTip="Open install folder"
+                                                    Style="{StaticResource CompactButtonStyle}"
+                                                    Margin="0,0,6,0"
+                                                    Command="{Binding DataContext.OpenAppFolderCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}" />
+                                            <Button Content="↗" ToolTip="Open release notes / homepage"
+                                                    Style="{StaticResource CompactButtonStyle}"
+                                                    Margin="0,0,6,0"
+                                                    Command="{Binding DataContext.OpenAppReleaseCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}" />
+                                            <Button Content="✕" ToolTip="Remove from monitored list"
+                                                    Style="{StaticResource CompactButtonStyle}"
+                                                    Command="{Binding DataContext.RemoveAppCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Grid>
+
+                <!-- ========== TAB 2: DRIVERS & DEVICES ========== -->
+                <Grid Visibility="{Binding SelectedTabIndex, Converter={StaticResource TabVis}, ConverterParameter=2}">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <Grid Grid.Row="0" Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="Detected Devices &amp; Driver Updates" FontSize="22" FontWeight="Bold" />
+                            <TextBlock Text="Complete WMI + Registry hardware driver inventory, Windows Update Driver catalog (WUA), GPU vendor feeds, and Microsoft Update Catalog."
+                                       FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,0" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Content="🛡 Create Restore Point" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,0" Command="{Binding CreateRestorePointNowCommand}" />
+                            <Button Content="Scan Devices &amp; Drivers" Style="{StaticResource AccentButtonStyle}" Command="{Binding ScanDriversCommand}" />
+                        </StackPanel>
+                    </Grid>
+
+                    <Border Grid.Row="1" Background="{DynamicResource SuccessSoftBrush}" BorderBrush="{DynamicResource SuccessBrush}"
+                            BorderThickness="1" CornerRadius="8" Padding="12,8" Margin="0,0,0,12">
+                        <TextBlock FontSize="12.5"
+                                   Text="🛡 Recovery Safety Enabled: Before updating any driver, you will be prompted to create a Windows System Restore Point." />
+                    </Border>
+
+                    <Grid Grid.Row="2" Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="10" />
+                            <ColumnDefinition Width="170" />
+                            <ColumnDefinition Width="14" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="14" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox Grid.Column="0" Text="{Binding DriverSearchText, UpdateSourceTrigger=PropertyChanged}" ToolTip="Search device name, vendor, class, or version" />
+                        <ComboBox Grid.Column="2" ItemsSource="{Binding DriverClasses}" SelectedItem="{Binding SelectedDriverClass}" />
+                        <CheckBox Grid.Column="4" Content="Proposed Updates Only" IsChecked="{Binding ShowOnlyProposedDrivers}" />
+                        <CheckBox Grid.Column="6" Content="Show Microsoft Inbox Drivers" IsChecked="{Binding ShowInboxDrivers}" />
+                    </Grid>
+
+                    <DataGrid Grid.Row="3" ItemsSource="{Binding DriversView}">
+                        <DataGrid.Columns>
+                            <DataGridTemplateColumn Header="Device" Width="2*">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <StackPanel VerticalAlignment="Center" ToolTip="{Binding Notes}">
+                                            <TextBlock Text="{Binding DeviceName}" FontWeight="SemiBold" FontSize="13" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{Binding DriverProvider}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTextColumn Header="Class" Binding="{Binding DeviceClass}" Width="110" />
+                            <DataGridTextColumn Header="Installed Version" Binding="{Binding DriverVersion}" Width="160" />
+                            <DataGridTextColumn Header="Driver Date" Binding="{Binding DriverDate}" Width="95" />
+                            <DataGridTextColumn Header="Proposed" Binding="{Binding DisplayProposedVersion}" Width="120" />
+                            <DataGridTextColumn Header="Source" Binding="{Binding UpdateSource}" Width="145" />
+                            <DataGridTemplateColumn Header="Status" Width="130">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <Border Background="{Binding Status, Converter={StaticResource DriverStatusBg}}" CornerRadius="5" Padding="8,3" HorizontalAlignment="Left">
+                                            <TextBlock Text="{Binding StatusLabel}" FontSize="11.5" FontWeight="SemiBold" Foreground="{Binding Status, Converter={StaticResource DriverStatusFg}}" />
+                                        </Border>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="Update" Width="135">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <Button Content="{Binding ActionButtonLabel}"
+                                                Style="{StaticResource CompactAccentButtonStyle}"
+                                                Command="{Binding DataContext.DriverActionCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                CommandParameter="{Binding}" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Grid>
+
+                <!-- ========== TAB 3: DISCOVER / APP CATALOG ========== -->
+                <Grid Visibility="{Binding SelectedTabIndex, Converter={StaticResource TabVis}, ConverterParameter=3}">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <StackPanel Grid.Row="0" Margin="0,0,0,14">
+                        <TextBlock Text="Discover Repositories &amp; Proposed Applications" FontSize="22" FontWeight="Bold" />
+                        <TextBlock Text="Curated apps for System/CPU/GPU Monitoring, Cybersecurity, Gaming, Video &amp; Encoding, Music &amp; Audio — plus live online winget search."
+                                   FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,0" />
+                    </StackPanel>
+
+                    <Grid Grid.Row="1" Margin="0,0,0,14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="10" />
+                            <ColumnDefinition Width="210" />
+                            <ColumnDefinition Width="10" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox Grid.Column="0" Text="{Binding CatalogSearchText, UpdateSourceTrigger=PropertyChanged}" ToolTip="Search apps, tags (e.g. nvenc, firewall, gpu, flac, temps), or winget package ID" />
+                        <ComboBox Grid.Column="2" ItemsSource="{Binding AllCategories}" SelectedItem="{Binding SelectedCatalogCategory}" />
+                        <Button Grid.Column="4" Content="🌐 Search Winget Online" Style="{StaticResource AccentButtonStyle}" Command="{Binding SearchWingetOnlineCommand}" />
+                    </Grid>
+
+                    <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+                        <ItemsControl ItemsSource="{Binding CatalogView}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Style="{StaticResource CardBorderStyle}" Padding="14" Margin="0,0,0,10">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+
+                                            <StackPanel Grid.Column="0" Margin="0,0,16,0">
+                                                <WrapPanel VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="SemiBold" Margin="0,0,10,0" />
+                                                    <Border Background="{DynamicResource AccentSoftBrush}" CornerRadius="5" Padding="7,2" Margin="0,0,6,0">
+                                                        <TextBlock Text="{Binding Category}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" />
+                                                    </Border>
+                                                    <Border Background="{DynamicResource ControlBackgroundBrush}" CornerRadius="5" Padding="7,2" Margin="0,0,6,0">
+                                                        <TextBlock Text="{Binding SourceBadge}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" />
+                                                    </Border>
+                                                    <Border Background="{DynamicResource SuccessSoftBrush}" CornerRadius="5" Padding="7,2"
+                                                            Visibility="{Binding IsInstalled, Converter={StaticResource BoolToVis}}">
+                                                        <TextBlock Text="Installed" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource SuccessBrush}" />
+                                                    </Border>
+                                                </WrapPanel>
+                                                <TextBlock Text="{Binding Description}" FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,6,0,4" />
+                                                <TextBlock FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}">
+                                                    <Run Text="winget: " />
+                                                    <Run Text="{Binding WingetId, TargetNullValue='Direct / GitHub'}" />
+                                                    <Run Text="   ·   GitHub: " />
+                                                    <Run Text="{Binding GithubRepo, TargetNullValue='—'}" />
+                                                </TextBlock>
+                                            </StackPanel>
+
+                                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Button Content="{Binding MonitorButtonText}"
+                                                        Style="{StaticResource CompactButtonStyle}"
+                                                        Margin="0,0,8,0"
+                                                        Command="{Binding DataContext.AddCatalogAppToMonitorCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                        CommandParameter="{Binding}" />
+                                                <Button Content="Install &amp; Setup"
+                                                        Style="{StaticResource CompactAccentButtonStyle}"
+                                                        Margin="0,0,8,0"
+                                                        Command="{Binding DataContext.InstallCatalogAppCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                        CommandParameter="{Binding}" />
+                                                <Button Content="↗" ToolTip="Open Homepage / Repository"
+                                                        Style="{StaticResource CompactButtonStyle}"
+                                                        Command="{Binding DataContext.OpenUrlCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                        CommandParameter="{Binding HomepageUrl}" />
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </Grid>
+
+                <!-- ========== TAB 4: RECOMMENDED CONFIGURATION (FRESH WINDOWS SETUP) ========== -->
+                <Grid Visibility="{Binding SelectedTabIndex, Converter={StaticResource TabVis}, ConverterParameter=4}">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <Grid Grid.Row="0" Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="Recommended Configuration (Fresh Install Setup)" FontSize="22" FontWeight="Bold" />
+                            <TextBlock FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,0">
+                                <Run Text="Your personal essential apps — export this profile before a fresh Windows 11 install and restore everything into " />
+                                <Run Text="{Binding DefaultPortableRoot, Mode=OneWay}" FontWeight="SemiBold" />
+                                <Run Text=" with one click." />
+                            </TextBlock>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Content="Export Profile" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,0" Command="{Binding ExportRecommendedProfileCommand}" />
+                            <Button Content="Import Profile" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,0" Command="{Binding ImportRecommendedProfileCommand}" />
+                            <Button Content="⬇ Install Selected" Style="{StaticResource AccentButtonStyle}" Command="{Binding InstallSelectedRecommendedCommand}" />
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Selection Toolbar & Summary -->
+                    <Border Grid.Row="1" Style="{StaticResource CardBorderStyle}" Padding="12" Margin="0,0,0,12">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock FontSize="13" FontWeight="SemiBold">
+                                    <Run Text="{Binding RecommendedInstalledCount, Mode=OneWay}" />
+                                    <Run Text=" Installed  ·  " />
+                                </TextBlock>
+                                <TextBlock FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource WarningBrush}">
+                                    <Run Text="{Binding RecommendedMissingCount, Mode=OneWay}" />
+                                    <Run Text=" Missing (Default root: " />
+                                    <Run Text="{Binding DefaultPortableRoot, Mode=OneWay}" />
+                                    <Run Text=")" />
+                                </TextBlock>
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                <Button Content="Select All Missing" Style="{StaticResource CompactButtonStyle}" Margin="0,0,6,0" Command="{Binding SelectAllMissingRecommendedCommand}" />
+                                <Button Content="Select All" Style="{StaticResource CompactButtonStyle}" Margin="0,0,6,0" Command="{Binding SelectAllRecommendedCommand}" />
+                                <Button Content="Deselect All" Style="{StaticResource CompactButtonStyle}" Margin="0,0,6,0" Command="{Binding DeselectAllRecommendedCommand}" />
+                                <Button Content="+ Snapshot Detected PC Apps" Style="{StaticResource CompactButtonStyle}" Command="{Binding SnapshotDetectedToRecommendedCommand}" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <DataGrid Grid.Row="2" ItemsSource="{Binding RecommendedApps}" IsReadOnly="False">
+                        <DataGrid.Columns>
+                            <DataGridCheckBoxColumn Header="Install" Binding="{Binding IsSelected, UpdateSourceTrigger=PropertyChanged}" Width="60" />
+                            <DataGridTemplateColumn Header="Application" Width="1.5*" IsReadOnly="True">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                                            <TextBlock Text="{Binding Category}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTextColumn Header="Status" Binding="{Binding StatusBadge}" Width="95" IsReadOnly="True" />
+                            <DataGridTextColumn Header="Version" Binding="{Binding InstalledVersion}" Width="115" IsReadOnly="True" />
+                            <DataGridTextColumn Header="Target / Current Folder" Binding="{Binding CurrentOrTargetFolder}" Width="1.7*" IsReadOnly="True" />
+                            <DataGridTextColumn Header="Source" Binding="{Binding SourceSummary}" Width="1.4*" IsReadOnly="True" />
+                            <DataGridTemplateColumn Header="Action" Width="155" IsReadOnly="True">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Orientation="Horizontal">
+                                            <Button Content="{Binding ActionButtonText}"
+                                                    Style="{StaticResource CompactAccentButtonStyle}"
+                                                    Margin="0,0,6,0"
+                                                    Command="{Binding DataContext.InstallSingleRecommendedCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}" />
+                                            <Button Content="✕" ToolTip="Remove from Recommended Setup"
+                                                    Style="{StaticResource CompactButtonStyle}"
+                                                    Command="{Binding DataContext.RemoveRecommendedCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Grid>
+
+                <!-- ========== TAB 5: WINDOWS 11 OS UPDATES (READ-ONLY) ========== -->
+                <Grid Visibility="{Binding SelectedTabIndex, Converter={StaticResource TabVis}, ConverterParameter=5}">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="0.85*" />
+                    </Grid.RowDefinitions>
+
+                    <Grid Grid.Row="0" Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="Windows 11 OS Updates (Read-Only)" FontSize="22" FontWeight="Bold" />
+                            <TextBlock Text="{Binding WindowsUpdatesStatusText}" FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,0" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Content="🔒 Install Disabled (Manual Only)" Style="{StaticResource SecondaryButtonStyle}" IsEnabled="False" Margin="0,0,8,0" />
+                            <Button Content="Open Windows Settings ↗" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,0" Command="{Binding OpenWindowsUpdateSettingsCommand}" />
+                            <Button Content="Check Read-Only" Style="{StaticResource AccentButtonStyle}" Command="{Binding ScanWindowsUpdatesCommand}" />
+                        </StackPanel>
+                    </Grid>
+
+                    <Border Grid.Row="1" Background="{DynamicResource WarningSoftBrush}" BorderBrush="{DynamicResource WarningBrush}"
+                            BorderThickness="1" CornerRadius="8" Padding="14,10" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock Text="🔒 Excluded from Automated &amp; In-App Updates" FontSize="13.5" FontWeight="Bold" Foreground="{DynamicResource WarningBrush}" />
+                            <TextBlock Margin="0,4,0,0" FontSize="12.5" TextWrapping="Wrap"
+                                       Text="Pending Windows 11 OS updates are queried read-only via Windows Update Agent. This tool never downloads, schedules, or installs Windows OS updates." />
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock Grid.Row="2" Text="Pending Windows 11 Updates" FontSize="14.5" FontWeight="SemiBold" Margin="0,0,0,6" />
+
+                    <DataGrid Grid.Row="3" ItemsSource="{Binding WindowsUpdates}" Margin="0,0,0,14">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="KB Article" Binding="{Binding KbArticleIds}" Width="115" />
+                            <DataGridTextColumn Header="Update Title" Binding="{Binding Title}" Width="2.6*" />
+                            <DataGridTextColumn Header="Category" Binding="{Binding Category}" Width="1.2*" />
+                            <DataGridTextColumn Header="Severity" Binding="{Binding Severity}" Width="95" />
+                            <DataGridTextColumn Header="Size" Binding="{Binding SizeFormatted}" Width="85" />
+                            <DataGridTextColumn Header="Reboot" Binding="{Binding RebootLabel}" Width="120" />
+                            <DataGridTemplateColumn Header="Policy" Width="155">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <Border Background="{DynamicResource WarningSoftBrush}" CornerRadius="5" Padding="8,3" HorizontalAlignment="Left">
+                                            <TextBlock Text="{Binding PolicyStatus}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource WarningBrush}" />
+                                        </Border>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="Info" Width="85">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <Button Content="KB ↗" Style="{StaticResource CompactButtonStyle}"
+                                                Command="{Binding DataContext.OpenUrlCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                CommandParameter="{Binding SupportUrl}" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+
+                    <TextBlock Grid.Row="4" Text="Recent Windows 11 Update History (Read-Only Verification)" FontSize="14.5" FontWeight="SemiBold" Margin="0,0,0,6" />
+
+                    <DataGrid Grid.Row="5" ItemsSource="{Binding WindowsUpdateHistory}">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="KB" Binding="{Binding KbArticleIds}" Width="115" />
+                            <DataGridTextColumn Header="Update Title" Binding="{Binding Title}" Width="3*" />
+                            <DataGridTextColumn Header="Date" Binding="{Binding Category}" Width="140" />
+                            <DataGridTextColumn Header="Result" Binding="{Binding Severity}" Width="130" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Grid>
+
+                <!-- ========== TAB 6: SYSTEM INFORMATION ========== -->
+                <Grid Visibility="{Binding SelectedTabIndex, Converter={StaticResource TabVis}, ConverterParameter=6}">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <Grid Grid.Row="0" Margin="0,0,0,14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="System Information &amp; Hardware Specs" FontSize="22" FontWeight="Bold" />
+                            <TextBlock Text="{Binding SystemInfoStatusText}" FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,0" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Content="↻ Refresh" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,0" Command="{Binding RefreshSystemInfoCommand}" />
+                            <Button Content="📋 Copy Summary" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,0" Command="{Binding CopyShortSystemInfoCommand}" />
+                            <Button Content="📋 Copy All System Info" Style="{StaticResource AccentButtonStyle}" Command="{Binding CopyFullSystemInfoCommand}" />
+                        </StackPanel>
+                    </Grid>
+
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                        <ItemsControl ItemsSource="{Binding SystemInfoSections}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Style="{StaticResource CardBorderStyle}" Padding="16" Margin="0,0,0,12">
+                                        <StackPanel>
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                                <TextBlock Text="{Binding Icon}" FontSize="16" Margin="0,0,8,0" />
+                                                <TextBlock Text="{Binding Title}" FontSize="15.5" FontWeight="SemiBold" />
+                                            </StackPanel>
+                                            <ItemsControl ItemsSource="{Binding Items}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Grid Margin="0,4">
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="220" />
+                                                                <ColumnDefinition Width="*" />
+                                                            </Grid.ColumnDefinitions>
+                                                            <TextBlock Grid.Column="0" Text="{Binding Label}" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}" FontWeight="Medium" />
+                                                            <TextBlock Grid.Column="1" Text="{Binding Value}" FontSize="13" TextWrapping="Wrap" />
+                                                        </Grid>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </Grid>
+
+                <!-- ========== TAB 7: OPTIONS ========== -->
+                <Grid Visibility="{Binding SelectedTabIndex, Converter={StaticResource TabVis}, ConverterParameter=7}">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <Grid Grid.Row="0" Margin="0,0,0,14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="Options &amp; Behavior" FontSize="22" FontWeight="Bold" />
+                            <TextBlock Text="Customize appearance, portable install folders, Exclusions folder, PATH automation, System Restore Point rules, and update sources."
+                                       FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,0" />
+                        </StackPanel>
+                        <Button Grid.Column="1" Content="Save Options" Style="{StaticResource AccentButtonStyle}" VerticalAlignment="Center" Command="{Binding SaveSettingsCommand}" />
+                    </Grid>
+
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                        <StackPanel MaxWidth="920" HorizontalAlignment="Left">
+
+                            <!-- 1. Appearance -->
+                            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14">
+                                <StackPanel>
+                                    <TextBlock Text="Appearance" FontSize="15.5" FontWeight="SemiBold" Margin="0,0,0,10" />
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="260" />
+                                            <ColumnDefinition Width="200" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="Application Theme (Dark / Light / System)" VerticalAlignment="Center" />
+                                        <ComboBox Grid.Column="1" ItemsSource="{Binding ThemeModes}" SelectedItem="{Binding SelectedTheme}" />
+                                    </Grid>
+                                    <CheckBox Content="Show live Activity Log drawer at bottom of window" IsChecked="{Binding ShowLogDrawer}" />
+                                </StackPanel>
+                            </Border>
+
+                            <!-- 2. Portable Tools, PATH & Scan Folders -->
+                            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14">
+                                <StackPanel>
+                                    <TextBlock Text="Portable Apps, Automatic PATH &amp; Scan Folders" FontSize="15.5" FontWeight="SemiBold" Margin="0,0,0,10" />
+                                    <TextBlock Text="Default Root Folder for Newly Installed Portable Apps (e.g., C:\Tools\yt-dlp)" FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6" />
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox Grid.Column="0" Text="{Binding DefaultPortableRoot, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,8,0" />
+                                        <Button Grid.Column="1" Content="Browse..." Style="{StaticResource SecondaryButtonStyle}" Command="{Binding BrowsePortableRootCommand}" />
+                                    </Grid>
+                                    <CheckBox Content="Automatically add newly installed portable CLI tools (ffmpeg, yt-dlp, etc.) to User PATH" IsChecked="{Binding AddPortableToUserPathByDefault}" Margin="0,0,0,8" />
+                                    <CheckBox Content="Automatically ensure &amp; prioritize updated portable tools in User PATH so terminals always use the latest version" IsChecked="{Binding AutoEnsurePortableInPathOnUpdate}" Margin="0,0,0,12" />
+
+                                    <TextBlock Text="Folders Scanned for Existing Portable Tools" FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6" />
+                                    <ItemsControl ItemsSource="{Binding ScanFolders}" Margin="0,0,0,8">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Grid Margin="0,0,0,6">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <Border Background="{DynamicResource ControlBackgroundBrush}" CornerRadius="5" Padding="10,6" Margin="0,0,8,0">
+                                                        <TextBlock Text="{Binding}" FontSize="12.5" />
+                                                    </Border>
+                                                    <Button Grid.Column="1" Content="Remove" Style="{StaticResource CompactButtonStyle}"
+                                                            Command="{Binding DataContext.RemoveScanFolderCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                            CommandParameter="{Binding}" />
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <Button Content="+ Add Scan Folder" Style="{StaticResource CompactButtonStyle}" HorizontalAlignment="Left" Command="{Binding AddScanFolderCommand}" />
+                                </StackPanel>
+                            </Border>
+
+                            <!-- 3. Exclusions Folder (NEVER Scanned) -->
+                            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14">
+                                <StackPanel>
+                                    <TextBlock Text="Exclusions Folder (Never Scanned)" FontSize="15.5" FontWeight="SemiBold" Margin="0,0,0,4" />
+                                    <TextBlock Text="Place pinned or older app versions here when a newer update breaks something. Files inside this folder (and any subfolders) are strictly skipped during scans."
+                                               FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,10" />
+
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox Grid.Column="0" Text="{Binding ExclusionsFolderPath, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,8,0" />
+                                        <Button Grid.Column="1" Content="Browse..." Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,0" Command="{Binding BrowseExclusionsFolderCommand}" />
+                                        <Button Grid.Column="2" Content="Create / Open Folder" Style="{StaticResource AccentButtonStyle}" Command="{Binding CreateOpenExclusionsFolderCommand}" />
+                                    </Grid>
+
+                                    <TextBlock Text="Additional Excluded Folders (Optional)" FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,4,0,6" />
+                                    <ItemsControl ItemsSource="{Binding ExtraExcludedFolders}" Margin="0,0,0,8">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Grid Margin="0,0,0,6">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <Border Background="{DynamicResource ControlBackgroundBrush}" CornerRadius="5" Padding="10,6" Margin="0,0,8,0">
+                                                        <TextBlock Text="{Binding}" FontSize="12.5" />
+                                                    </Border>
+                                                    <Button Grid.Column="1" Content="Remove" Style="{StaticResource CompactButtonStyle}"
+                                                            Command="{Binding DataContext.RemoveExtraExcludedFolderCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                            CommandParameter="{Binding}" />
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <Button Content="+ Add Excluded Folder" Style="{StaticResource CompactButtonStyle}" HorizontalAlignment="Left" Command="{Binding AddExtraExcludedFolderCommand}" />
+                                </StackPanel>
+                            </Border>
+
+                            <!-- 4. System Restore Point Safety -->
+                            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14">
+                                <StackPanel>
+                                    <TextBlock Text="System Restore Point Safety" FontSize="15.5" FontWeight="SemiBold" Margin="0,0,0,10" />
+                                    <CheckBox Content="Always ask to create a System Restore Point before updating hardware drivers (Recommended)" IsChecked="{Binding AskRestorePointBeforeDriverUpdates}" Margin="0,0,0,8" />
+                                    <CheckBox Content="Ask for a System Restore Point before updating system-critical apps (WSL, Docker Desktop, VirtualBox)" IsChecked="{Binding AskRestorePointBeforeSystemAppUpdates}" Margin="0,0,0,8" />
+                                    <CheckBox Content="Also ask for a System Restore Point before updating standard applications" IsChecked="{Binding AskRestorePointBeforeStandardAppUpdates}" Margin="0,0,0,10" />
+                                    <CheckBox Content="Allow overriding Windows' 24-hour System Restore Point frequency limit when creating a new snapshot" IsChecked="{Binding Bypass24HourRestorePointLimit}" Margin="0,0,0,10" />
+
+                                    <TextBlock Text="Restore Point Description Prefix" FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,5" />
+                                    <TextBox Text="{Binding RestorePointPrefix, UpdateSourceTrigger=PropertyChanged}" Width="340" HorizontalAlignment="Left" />
+                                </StackPanel>
+                            </Border>
+
+                            <!-- 5. Update Sources & On-Demand Scanning -->
+                            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14">
+                                <StackPanel>
+                                    <TextBlock Text="Update Sources &amp; On-Demand Scanning" FontSize="15.5" FontWeight="SemiBold" Margin="0,0,0,6" />
+                                    <TextBlock Text="Strictly on-demand execution: this app never installs background services, scheduled tasks, or system tray daemons."
+                                               FontSize="12" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,10" />
+                                    <CheckBox Content="Automatically scan monitored applications when opening the app" IsChecked="{Binding AutoScanAppsOnLaunch}" Margin="0,0,0,8" />
+                                    <CheckBox Content="Automatically scan pending Windows 11 OS updates (Read-Only) on launch" IsChecked="{Binding AutoScanWindowsUpdatesReadOnlyOnLaunch}" Margin="0,0,0,8" />
+                                    <CheckBox Content="Automatically scan hardware devices &amp; drivers on launch (adds ~5–10s startup time)" IsChecked="{Binding AutoScanDriversOnLaunch}" Margin="0,0,0,12" />
+
+                                    <CheckBox Content="Enable Windows Package Manager (winget) source" IsChecked="{Binding UseWingetSource}" Margin="0,0,0,8" />
+                                    <CheckBox Content="Enable GitHub Releases &amp; Official Version Feeds" IsChecked="{Binding UseGitHubAndOfficialFeeds}" Margin="0,0,0,8" />
+                                    <CheckBox Content="Include pre-release / beta builds from GitHub Releases" IsChecked="{Binding IncludePreReleases}" Margin="0,0,0,12" />
+
+                                    <TextBlock Text="Optional GitHub Personal Access Token (raises GitHub API rate limit from 60/hr to 5,000/hr)" FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,5" />
+                                    <TextBox Text="{Binding GitHubPersonalAccessToken, UpdateSourceTrigger=PropertyChanged}" Width="460" HorizontalAlignment="Left" />
+                                </StackPanel>
+                            </Border>
+
+                            <!-- 6. Drivers & Windows 11 Policy -->
+                            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14">
+                                <StackPanel>
+                                    <TextBlock Text="Drivers &amp; Windows 11 Update Policy" FontSize="15.5" FontWeight="SemiBold" Margin="0,0,0,10" />
+                                    <CheckBox Content="Enable official GPU &amp; vendor checks (NVIDIA WHQL API, AMD, Intel, Realtek portals)" IsChecked="{Binding EnableGpuVendorChecks}" Margin="0,0,0,8" />
+                                    <CheckBox Content="Show Microsoft built-in Inbox system drivers by default in Drivers tab" IsChecked="{Binding ShowMicrosoftInboxDriversDefault}" Margin="0,0,0,8" />
+                                    <CheckBox Content="Show Windows 11 OS Updates (Read-Only) card on Dashboard" IsChecked="{Binding ShowWindowsUpdatesOnDashboard}" Margin="0,0,0,10" />
+
+                                    <Border Background="{DynamicResource WarningSoftBrush}" CornerRadius="6" Padding="10,7">
+                                        <TextBlock FontSize="12" Foreground="{DynamicResource WarningBrush}"
+                                                   Text="🔒 Windows 11 OS Update Policy: Permanently Read-Only &amp; Excluded from in-app or automated installation." />
+                                    </Border>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- 7. Configuration & Verbose Diagnostics -->
+                            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,20">
+                                <StackPanel>
+                                    <TextBlock Text="Diagnostics, Verbose Logs &amp; Backup" FontSize="15.5" FontWeight="SemiBold" Margin="0,0,0,10" />
+                                    <CheckBox Content="Enable verbose diagnostic logging (records all commands, exit codes, HTTP status codes, and COM errors)"
+                                              IsChecked="{Binding EnableVerboseLogging}" Margin="0,0,0,8" />
+                                    <CheckBox Content="Automatically open the Activity Log drawer whenever an error occurs"
+                                              IsChecked="{Binding AutoOpenLogOnError}" Margin="0,0,0,12" />
+                                    <WrapPanel>
+                                        <Button Content="Open Logs Folder" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,8" Command="{Binding OpenLogsFolderCommand}" />
+                                        <Button Content="Open Config Folder" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,8" Command="{Binding OpenConfigFolderCommand}" />
+                                        <Button Content="Export Settings JSON" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,8" Command="{Binding ExportSettingsCommand}" />
+                                        <Button Content="Import Settings JSON" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,8" Command="{Binding ImportSettingsCommand}" />
+                                        <Button Content="Reset to Defaults" Style="{StaticResource DangerButtonStyle}" Margin="0,0,0,8" Command="{Binding ResetSettingsCommand}" />
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Border>
+
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+
+            </Grid>
+
+            <!-- ==================== COLLAPSIBLE LIVE ACTIVITY LOG DRAWER ==================== -->
+            <Border Grid.Row="1"
+                    Visibility="{Binding ShowLogDrawer, Converter={StaticResource BoolToVis}}"
+                    Background="{DynamicResource LogBackgroundBrush}"
+                    BorderBrush="{DynamicResource BorderBrushSubtle}"
+                    BorderThickness="0,1,0,0"
+                    Height="215">
+                <Grid Margin="14,8">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <Grid Grid.Row="0" Margin="0,0,0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="16" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="Verbose Diagnostic &amp; Activity Log" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
+                        <CheckBox Grid.Column="2" Content="Errors &amp; Warnings Only" FontSize="12" IsChecked="{Binding ShowOnlyErrorAndWarnLogs}" VerticalAlignment="Center" />
+                        <StackPanel Grid.Column="4" Orientation="Horizontal">
+                            <Button Content="Inspect Selected" Style="{StaticResource CompactButtonStyle}" Margin="0,0,6,0" Command="{Binding InspectSelectedLogCommand}" />
+                            <Button Content="📋 Copy All" Style="{StaticResource CompactButtonStyle}" Margin="0,0,6,0" Command="{Binding CopyAllLogsCommand}" />
+                            <Button Content="📄 Open Log File" Style="{StaticResource CompactButtonStyle}" Margin="0,0,6,0" Command="{Binding OpenLogFileCommand}" />
+                            <Button Content="Clear" Style="{StaticResource CompactButtonStyle}" Command="{Binding ClearLogsCommand}" />
+                        </StackPanel>
+                    </Grid>
+                    <ListBox Grid.Row="1"
+                             ItemsSource="{Binding LogsView}"
+                             SelectedItem="{Binding SelectedLogEntry}"
+                             Background="Transparent"
+                             BorderThickness="0"
+                             FontFamily="Cascadia Mono, Consolas, Courier New"
+                             FontSize="11.5"
+                             ScrollViewer.HorizontalScrollBarVisibility="Auto">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding FormattedLine}"
+                                           Foreground="{Binding Level, Converter={StaticResource LogLevelFg}}"
+                                           TextWrapping="NoWrap" />
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Grid>
+            </Border>
+
+            <!-- ==================== BOTTOM STATUS BAR ==================== -->
+            <Border Grid.Row="2"
+                    Background="{DynamicResource SidebarBackgroundBrush}"
+                    BorderBrush="{DynamicResource BorderBrushSubtle}"
+                    BorderThickness="0,1,0,0"
+                    Padding="18,8">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                        <ProgressBar Width="110" IsIndeterminate="True" Margin="0,0,12,0"
+                                     Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}" />
+                        <TextBlock Text="{Binding StatusMessage}" FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+
+                    <Button Grid.Column="1" Content="Cancel" Style="{StaticResource CompactButtonStyle}" Margin="10,0,0,0"
+                            Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}"
+                            Command="{Binding CancelScanCommand}" />
+
+                    <Button Grid.Column="2" Content="{Binding LogDrawerButtonText}" Style="{StaticResource CompactButtonStyle}" Margin="10,0,0,0"
+                            Command="{Binding ToggleLogDrawerCommand}" />
+                </Grid>
+            </Border>
+        </Grid>
+    </Grid>
+</Window>

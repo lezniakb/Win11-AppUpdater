@@ -1,0 +1,9 @@
+* text=auto
+*.bat text eol=crlf
+*.sln text eol=crlf
+*.cs text eol=lf
+*.xaml text eol=lf
+*.csproj text eol=lf
+*.json text eol=lf
+*.yml text eol=lf
+*.md text eol=lf

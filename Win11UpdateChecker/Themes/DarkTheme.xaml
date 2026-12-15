@@ -1,0 +1,34 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Windows 11 Fluent Dark Palette -->
+    <SolidColorBrush x:Key="AppBackgroundBrush" Color="#13161B" />
+    <SolidColorBrush x:Key="SidebarBackgroundBrush" Color="#181C23" />
+    <SolidColorBrush x:Key="CardBackgroundBrush" Color="#1E222B" />
+    <SolidColorBrush x:Key="CardHoverBrush" Color="#252A36" />
+    <SolidColorBrush x:Key="ControlBackgroundBrush" Color="#242936" />
+    <SolidColorBrush x:Key="ControlHoverBrush" Color="#2E3444" />
+    <SolidColorBrush x:Key="BorderBrushSubtle" Color="#2C3240" />
+    <SolidColorBrush x:Key="BorderBrushStrong" Color="#3C4456" />
+
+    <SolidColorBrush x:Key="TextPrimaryBrush" Color="#F3F6FA" />
+    <SolidColorBrush x:Key="TextSecondaryBrush" Color="#A3AEBF" />
+    <SolidColorBrush x:Key="TextMutedBrush" Color="#6F7A8E" />
+
+    <SolidColorBrush x:Key="AccentBrush" Color="#4CC2FF" />
+    <SolidColorBrush x:Key="AccentHoverBrush" Color="#6BD0FF" />
+    <SolidColorBrush x:Key="AccentForegroundBrush" Color="#08131B" />
+    <SolidColorBrush x:Key="AccentSoftBrush" Color="#1C3445" />
+
+    <SolidColorBrush x:Key="SuccessBrush" Color="#34D399" />
+    <SolidColorBrush x:Key="SuccessSoftBrush" Color="#14332A" />
+    <SolidColorBrush x:Key="WarningBrush" Color="#FBBF24" />
+    <SolidColorBrush x:Key="WarningSoftBrush" Color="#382B12" />
+    <SolidColorBrush x:Key="DangerBrush" Color="#F87171" />
+    <SolidColorBrush x:Key="DangerSoftBrush" Color="#3B1A1E" />
+    <SolidColorBrush x:Key="InfoBrush" Color="#818CF8" />
+    <SolidColorBrush x:Key="InfoSoftBrush" Color="#222546" />
+
+    <SolidColorBrush x:Key="GridRowAltBrush" Color="#1A1E26" />
+    <SolidColorBrush x:Key="GridSelectedBrush" Color="#24384A" />
+    <SolidColorBrush x:Key="LogBackgroundBrush" Color="#0E1014" />
+</ResourceDictionary>

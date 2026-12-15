@@ -1,0 +1,82 @@
+using System.IO;
+using Win11UpdateChecker.ViewModels;
+
+namespace Win11UpdateChecker.Models;
+
+public sealed class RecommendedAppItem : ObservableObject
+{
+    private bool _isSelected;
+    private bool _isInstalled;
+    private string _installedVersion = "Not installed";
+    private string _currentOrTargetFolder = string.Empty;
+    private string _statusMessage = "Pending";
+    private bool _isBusy;
+
+    public string Id { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public string Category { get; set; } = "Utilities";
+    public string Description { get; set; } = string.Empty;
+    public string? WingetId { get; set; }
+    public string? GithubRepo { get; set; }
+    public string? GithubAssetPattern { get; set; }
+    public string? ExecutableName { get; set; }
+    public string? RegistryMatchName { get; set; }
+    public string? HomepageUrl { get; set; }
+    public bool IsPortable { get; set; }
+    public bool IsSystemCritical { get; set; }
+    public string DefaultFolderName { get; set; } = string.Empty;
+    public AppUpdateMethod UpdateMethod { get; set; } = AppUpdateMethod.Winget;
+
+    public bool IsSelected { get => _isSelected; set => SetProperty(ref _isSelected, value); }
+
+    public bool IsInstalled
+    {
+        get => _isInstalled;
+        set
+        {
+            if (SetProperty(ref _isInstalled, value))
+            {
+                OnPropertyChanged(nameof(StatusBadge));
+                OnPropertyChanged(nameof(ActionButtonText));
+            }
+        }
+    }
+
+    public string InstalledVersion { get => _installedVersion; set => SetProperty(ref _installedVersion, value); }
+    public string CurrentOrTargetFolder { get => _currentOrTargetFolder; set => SetProperty(ref _currentOrTargetFolder, value); }
+    public string StatusMessage { get => _statusMessage; set => SetProperty(ref _statusMessage, value); }
+    public bool IsBusy { get => _isBusy; set => SetProperty(ref _isBusy, value); }
+
+    public string StatusBadge => IsInstalled ? "Installed" : "Missing";
+    public string ActionButtonText => IsInstalled ? "Reinstall" : "Install";
+    public string SourceSummary => IsPortable && !string.IsNullOrWhiteSpace(GithubRepo)
+        ? $"Portable ({GithubRepo})"
+        : !string.IsNullOrWhiteSpace(WingetId)
+            ? $"winget ({WingetId})"
+            : "Official";
+
+    public AppEntry ToAppEntry() => new()
+    {
+        Id = Id,
+        Name = Name,
+        Category = Category,
+        Description = Description,
+        WingetId = WingetId,
+        GithubRepo = GithubRepo,
+        GithubAssetPattern = GithubAssetPattern,
+        ExecutableName = ExecutableName,
+        RegistryMatchName = RegistryMatchName ?? Name,
+        HomepageUrl = HomepageUrl,
+        DefaultFolderName = string.IsNullOrWhiteSpace(DefaultFolderName) ? Name.Replace(" ", "") : DefaultFolderName,
+        IsPortable = IsPortable,
+        IsSystemCritical = IsSystemCritical,
+        UpdateMethod = UpdateMethod
+    };
+
+    public string GetDefaultTargetPath(string portableRoot)
+    {
+        var root = string.IsNullOrWhiteSpace(portableRoot) ? @"C:\Tools" : portableRoot;
+        var sub = string.IsNullOrWhiteSpace(DefaultFolderName) ? Name.Replace(" ", "") : DefaultFolderName;
+        return Path.Combine(root, sub);
+    }
+}
