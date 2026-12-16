@@ -690,16 +690,21 @@
                         </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                             <Button Content="↻ Refresh Detection" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,0" Command="{Binding RefreshRuntimesCommand}" />
-                            <Button Content="⬇ Install Selected" Style="{StaticResource AccentButtonStyle}" Command="{Binding InstallSelectedRuntimesCommand}" />
+                            <Button Content="⭐ Recommended"
+                                    ToolTip="Installs only missing lean, conflict-free essentials: VC++ 2015–2022 &amp; 2013 (x64/x86), .NET 8 &amp; 10 Desktop, DirectX Legacy, WebView2, and 1 Java LTS (skipped if Java is already installed)."
+                                    Style="{StaticResource AccentButtonStyle}" Margin="0,0,8,0"
+                                    Command="{Binding InstallRecommendedRuntimesCommand}" />
+                            <Button Content="⬇ Install Selected" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding InstallSelectedRuntimesCommand}" />
                         </StackPanel>
                     </Grid>
 
                     <!-- Preset Bundles Bar -->
                     <Border Grid.Row="1" Style="{StaticResource CardBorderStyle}" Padding="10,8" Margin="0,0,0,10">
                         <WrapPanel VerticalAlignment="Center">
-                            <TextBlock Text="Quick Presets (selects missing only):" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,10,0" />
-                            <Button Content="🎮 Gaming Essentials (VC++, DirectX, .NET, PhysX)" Style="{StaticResource CompactButtonStyle}" Margin="0,0,6,0" Command="{Binding SelectGamingRuntimesCommand}" />
-                            <Button Content="☕ Java &amp; .NET Essentials" Style="{StaticResource CompactButtonStyle}" Margin="0,0,6,0" Command="{Binding SelectJavaDotNetRuntimesCommand}" />
+                            <TextBlock Text="Quick Select (missing only):" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                            <Button Content="⭐ Select Recommended" Style="{StaticResource CompactAccentButtonStyle}" Margin="0,0,6,0" Command="{Binding SelectRecommendedRuntimesCommand}" />
+                            <Button Content="🎮 Gaming Essentials" Style="{StaticResource CompactButtonStyle}" Margin="0,0,6,0" Command="{Binding SelectGamingRuntimesCommand}" />
+                            <Button Content="☕ Java &amp; .NET" Style="{StaticResource CompactButtonStyle}" Margin="0,0,6,0" Command="{Binding SelectJavaDotNetRuntimesCommand}" />
                             <Button Content="💻 Dev Toolchains" Style="{StaticResource CompactButtonStyle}" Margin="0,0,6,0" Command="{Binding SelectDevRuntimesCommand}" />
                             <Button Content="Deselect All" Style="{StaticResource CompactButtonStyle}" Command="{Binding DeselectAllRuntimesCommand}" />
                         </WrapPanel>

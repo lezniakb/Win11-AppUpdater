@@ -380,6 +380,8 @@ public sealed class MainViewModel : ObservableObject
     public AsyncRelayCommand RefreshRuntimesCommand { get; }
     public AsyncRelayCommand InstallSelectedRuntimesCommand { get; }
     public AsyncRelayCommand InstallSingleRuntimeCommand { get; }
+    public AsyncRelayCommand InstallRecommendedRuntimesCommand { get; }
+    public RelayCommand SelectRecommendedRuntimesCommand { get; }
     public RelayCommand SelectGamingRuntimesCommand { get; }
     public RelayCommand SelectJavaDotNetRuntimesCommand { get; }
     public RelayCommand SelectDevRuntimesCommand { get; }
@@ -507,6 +509,8 @@ public sealed class MainViewModel : ObservableObject
         RefreshRuntimesCommand = new AsyncRelayCommand(RefreshRuntimesDetectionAsync);
         InstallSelectedRuntimesCommand = new AsyncRelayCommand(InstallSelectedRuntimesAsync);
         InstallSingleRuntimeCommand = new AsyncRelayCommand(async p => { if (p is RuntimeLibraryItem rt) await InstallSingleRuntimeAsync(rt); });
+        InstallRecommendedRuntimesCommand = new AsyncRelayCommand(InstallRecommendedRuntimesAsync);
+        SelectRecommendedRuntimesCommand = new RelayCommand(SelectRecommendedRuntimes);
         SelectGamingRuntimesCommand = new RelayCommand(() => { foreach (var r in RuntimeLibraries) r.IsSelected = r.IsGamingEssential && !r.IsInstalled; });
         SelectJavaDotNetRuntimesCommand = new RelayCommand(() => { foreach (var r in RuntimeLibraries) r.IsSelected = r.IsJavaDotNetEssential && !r.IsInstalled; });
         SelectDevRuntimesCommand = new RelayCommand(() => { foreach (var r in RuntimeLibraries) r.IsSelected = r.IsDevEssential && !r.IsInstalled; });
@@ -2165,6 +2169,59 @@ public sealed class MainViewModel : ObservableObject
             System.Windows.MessageBox.Show(OwnerWindow, msg, "Runtime Installed", MessageBoxButton.OK, MessageBoxImage.Information);
         else
             ShowErrorDialog($"Runtime Install Failed: {rt.Name}", $"Could not install {rt.Name}.", msg);
+    }
+
+    private void SelectRecommendedRuntimes()
+    {
+        // Smart conflict avoidance: if ANY Java JDK/JRE is already installed, skip adding a second Java!
+        var existingJava = RuntimeLibraries.FirstOrDefault(r =>
+            r.Category == "Java (JRE & JDK)" &&
+            r.IsInstalled &&
+            !r.Id.Contains("maven", StringComparison.OrdinalIgnoreCase) &&
+            !r.Id.Contains("gradle", StringComparison.OrdinalIgnoreCase));
+
+        int selectedCount = 0;
+        foreach (var r in RuntimeLibraries)
+        {
+            if (r.Id == "temurin-21-jdk" && existingJava is not null)
+            {
+                r.IsSelected = false;
+                continue;
+            }
+
+            r.IsSelected = r.IsRecommended && !r.IsInstalled;
+            if (r.IsSelected) selectedCount++;
+        }
+
+        var javaNote = existingJava is not null
+            ? $" (skipped Temurin 21 since '{existingJava.Name}' is already installed)"
+            : string.Empty;
+
+        StatusMessage = selectedCount > 0
+            ? $"Selected {selectedCount} missing recommended essential runtime(s){javaNote}."
+            : $"All recommended essential runtimes are already installed{javaNote}!";
+    }
+
+    private async Task InstallRecommendedRuntimesAsync()
+    {
+        if (!_runtimesDetectedOnce)
+            await RefreshRuntimesDetectionAsync();
+
+        SelectRecommendedRuntimes();
+
+        var selected = RuntimeLibraries.Where(r => r.IsSelected).ToList();
+        if (selected.Count == 0)
+        {
+            System.Windows.MessageBox.Show(
+                OwnerWindow,
+                "All recommended essential runtimes (.NET 8 & 10 Desktop, VC++ 2015–2022 & 2013, DirectX Legacy, WebView2, and Java) are already installed on your PC!",
+                "Already Up to Date",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+            return;
+        }
+
+        await InstallSelectedRuntimesAsync();
     }
 
     private async Task InstallSelectedRuntimesAsync()

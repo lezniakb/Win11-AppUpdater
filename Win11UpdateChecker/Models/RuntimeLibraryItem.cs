@@ -23,6 +23,7 @@ public sealed class RuntimeLibraryItem : ObservableObject
     public string? DotNetMatchPrefix { get; set; }
     public string? SystemInstallCommand { get; set; }
     public string? SystemInstallArgs { get; set; }
+    public bool IsRecommended { get; set; }
     public bool IsGamingEssential { get; set; }
     public bool IsDevEssential { get; set; }
     public bool IsJavaDotNetEssential { get; set; }
