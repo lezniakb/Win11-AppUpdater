@@ -2327,6 +2327,8 @@ public sealed class MainViewModel : ObservableObject
 
     private async Task InstallCatalogAppAsync(CatalogApp cat)
     {
+        if (cat.IsBusy) return;
+
         var entry = MonitoredApps.FirstOrDefault(a =>
             (!string.IsNullOrWhiteSpace(cat.WingetId) && cat.WingetId.Equals(a.WingetId, StringComparison.OrdinalIgnoreCase)) ||
             a.Name.Equals(cat.Name, StringComparison.OrdinalIgnoreCase));
@@ -2346,24 +2348,47 @@ public sealed class MainViewModel : ObservableObject
             return;
 
         cat.IsBusy = true;
+        cat.IsProgressIndeterminate = true;
+        cat.DownloadProgress = 0;
+        cat.InstallProgressText = $"Preparing download for {entry.Name}...";
+        BeginOperationProgress($"Installing {entry.Name}...", indeterminate: true);
         StatusMessage = $"Installing {entry.Name}...";
+
+        void OnCatalogLine(string rawLine)
+        {
+            ReportLiveLine(entry.Name, rawLine, updateSingleItemProgress: true);
+            if (string.IsNullOrWhiteSpace(rawLine)) return;
+            var clean = System.Text.RegularExpressions.Regex.Replace(rawLine, @"\x1B\[[0-9;]*[A-Za-z]", string.Empty).Trim();
+            if (clean.Length < 2 || clean.All(c => c is '-' or '\\' or '/' or '|' or '█' or '▒' or '░' or ' '))
+                return;
+
+            RunOnUi(() =>
+            {
+                cat.InstallProgressText = clean.Length > 120 ? clean[..120] + "…" : clean;
+                var pctMatch = System.Text.RegularExpressions.Regex.Match(clean, @"\b(\d{1,3})\s*%");
+                if (pctMatch.Success && int.TryParse(pctMatch.Groups[1].Value, out int pct) && pct is >= 0 and <= 100)
+                {
+                    cat.IsProgressIndeterminate = false;
+                    cat.DownloadProgress = pct;
+                }
+            });
+        }
+
         try
         {
-            var (ok, msg) = await _installerService.InstallAndPrepareAppAsync(dlg.ResultRequest, line => Log("INFO", entry.Name, line));
+            var (ok, msg) = await _installerService.InstallAndPrepareAppAsync(dlg.ResultRequest, OnCatalogLine);
             StatusMessage = msg;
             Log(ok ? "INFO" : "ERROR", "CatalogInstall", msg);
 
             if (ok)
             {
-                if (!MonitoredApps.Contains(entry))
-                {
-                    MonitoredApps.Add(entry);
-                    Settings.CustomMonitoredApps.Add(entry);
-                    _settingsService.Save(Settings);
-                }
+                cat.IsProgressIndeterminate = false;
+                cat.DownloadProgress = 100;
+                cat.InstallProgressText = "Verifying installation...";
+                var monitored = EnsureAppIsMonitored(entry, forceAdd: true);
                 cat.IsInstalled = true;
                 cat.IsMonitored = true;
-                await RescanSingleAppInPlaceAsync(entry);
+                await RescanSingleAppInPlaceAsync(monitored);
             }
 
             System.Windows.MessageBox.Show(OwnerWindow, msg, ok ? "Installation Complete" : "Installation Issue",
@@ -2371,7 +2396,11 @@ public sealed class MainViewModel : ObservableObject
         }
         finally
         {
+            EndOperationProgress();
             cat.IsBusy = false;
+            cat.IsProgressIndeterminate = true;
+            cat.DownloadProgress = 0;
+            cat.InstallProgressText = string.Empty;
         }
     }
 

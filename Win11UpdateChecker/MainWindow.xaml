@@ -538,52 +538,76 @@
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <Border Style="{StaticResource CardBorderStyle}" Padding="14" Margin="0,0,0,10">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
+                                        <StackPanel>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
 
-                                            <StackPanel Grid.Column="0" Margin="0,0,16,0">
-                                                <WrapPanel VerticalAlignment="Center">
-                                                    <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="SemiBold" Margin="0,0,10,0" />
-                                                    <Border Background="{DynamicResource AccentSoftBrush}" CornerRadius="5" Padding="7,2" Margin="0,0,6,0">
-                                                        <TextBlock Text="{Binding Category}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" />
-                                                    </Border>
-                                                    <Border Background="{DynamicResource ControlBackgroundBrush}" CornerRadius="5" Padding="7,2" Margin="0,0,6,0">
-                                                        <TextBlock Text="{Binding SourceBadge}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" />
-                                                    </Border>
-                                                    <Border Background="{DynamicResource SuccessSoftBrush}" CornerRadius="5" Padding="7,2"
-                                                            Visibility="{Binding IsInstalled, Converter={StaticResource BoolToVis}}">
-                                                        <TextBlock Text="Installed" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource SuccessBrush}" />
-                                                    </Border>
-                                                </WrapPanel>
-                                                <TextBlock Text="{Binding Description}" FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,6,0,4" />
-                                                <TextBlock FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}">
-                                                    <Run Text="winget: " />
-                                                    <Run Text="{Binding WingetId, TargetNullValue='Direct / GitHub'}" />
-                                                    <Run Text="   ·   GitHub: " />
-                                                    <Run Text="{Binding GithubRepo, TargetNullValue='—'}" />
-                                                </TextBlock>
-                                            </StackPanel>
+                                                <StackPanel Grid.Column="0" Margin="0,0,16,0">
+                                                    <WrapPanel VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding Name}" FontSize="15" FontWeight="SemiBold" Margin="0,0,10,0" />
+                                                        <Border Background="{DynamicResource AccentSoftBrush}" CornerRadius="5" Padding="7,2" Margin="0,0,6,0">
+                                                            <TextBlock Text="{Binding Category}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" />
+                                                        </Border>
+                                                        <Border Background="{DynamicResource ControlBackgroundBrush}" CornerRadius="5" Padding="7,2" Margin="0,0,6,0">
+                                                            <TextBlock Text="{Binding SourceBadge}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" />
+                                                        </Border>
+                                                        <Border Background="{DynamicResource SuccessSoftBrush}" CornerRadius="5" Padding="7,2"
+                                                                Visibility="{Binding IsInstalled, Converter={StaticResource BoolToVis}}">
+                                                            <TextBlock Text="Installed" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource SuccessBrush}" />
+                                                        </Border>
+                                                    </WrapPanel>
+                                                    <TextBlock Text="{Binding Description}" FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,6,0,4" />
+                                                    <TextBlock FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}">
+                                                        <Run Text="winget: " />
+                                                        <Run Text="{Binding WingetId, TargetNullValue='Direct / GitHub'}" />
+                                                        <Run Text="   ·   GitHub: " />
+                                                        <Run Text="{Binding GithubRepo, TargetNullValue='—'}" />
+                                                    </TextBlock>
+                                                </StackPanel>
 
-                                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                                <Button Content="{Binding MonitorButtonText}"
-                                                        Style="{StaticResource CompactButtonStyle}"
-                                                        Margin="0,0,8,0"
-                                                        Command="{Binding DataContext.AddCatalogAppToMonitorCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                        CommandParameter="{Binding}" />
-                                                <Button Content="Install &amp; Setup"
-                                                        Style="{StaticResource CompactAccentButtonStyle}"
-                                                        Margin="0,0,8,0"
-                                                        Command="{Binding DataContext.InstallCatalogAppCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                        CommandParameter="{Binding}" />
-                                                <Button Content="↗" ToolTip="Open Homepage / Repository"
-                                                        Style="{StaticResource CompactButtonStyle}"
-                                                        Command="{Binding DataContext.OpenUrlCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                        CommandParameter="{Binding HomepageUrl}" />
+                                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <Button Content="{Binding MonitorButtonText}"
+                                                            Style="{StaticResource CompactButtonStyle}"
+                                                            Margin="0,0,8,0"
+                                                            Command="{Binding DataContext.AddCatalogAppToMonitorCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                            CommandParameter="{Binding}" />
+                                                    <Button Content="{Binding InstallButtonText}"
+                                                            Style="{StaticResource CompactAccentButtonStyle}"
+                                                            Margin="0,0,8,0"
+                                                            IsEnabled="{Binding IsNotBusy}"
+                                                            Command="{Binding DataContext.InstallCatalogAppCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                            CommandParameter="{Binding}" />
+                                                    <Button Content="↗" ToolTip="Open Homepage / Repository"
+                                                            Style="{StaticResource CompactButtonStyle}"
+                                                            Command="{Binding DataContext.OpenUrlCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                            CommandParameter="{Binding HomepageUrl}" />
+                                                </StackPanel>
+                                            </Grid>
+
+                                            <!-- Inline Installation / Download Progress Bar (visible when this card is downloading/installing) -->
+                                            <StackPanel Margin="0,10,0,0" Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}">
+                                                <Grid Margin="0,0,0,4">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Grid.Column="0" Text="{Binding InstallProgressText}"
+                                                               FontSize="11.5" FontFamily="Cascadia Mono, Consolas, Courier New"
+                                                               Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Grid.Column="1" FontSize="11.5" FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource AccentBrush}" Margin="10,0,0,0"
+                                                               Visibility="{Binding IsProgressIndeterminate, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}">
+                                                        <Run Text="{Binding DownloadProgress, StringFormat={}{0:0}%, Mode=OneWay}" />
+                                                    </TextBlock>
+                                                </Grid>
+                                                <ProgressBar Height="6" Minimum="0" Maximum="100"
+                                                             Value="{Binding DownloadProgress, Mode=OneWay}"
+                                                             IsIndeterminate="{Binding IsProgressIndeterminate, Mode=OneWay}" />
                                             </StackPanel>
-                                        </Grid>
+                                        </StackPanel>
                                     </Border>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>

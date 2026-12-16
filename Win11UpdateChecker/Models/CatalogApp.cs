@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Win11UpdateChecker.ViewModels;
 
 namespace Win11UpdateChecker.Models;
@@ -7,6 +8,9 @@ public sealed class CatalogApp : ObservableObject
     private bool _isInstalled;
     private bool _isMonitored;
     private bool _isBusy;
+    private double _downloadProgress;
+    private bool _isProgressIndeterminate = true;
+    private string _installProgressText = string.Empty;
 
     public string Id { get; set; } = string.Empty;
     public string Name { get; set; } = string.Empty;
@@ -50,8 +54,38 @@ public sealed class CatalogApp : ObservableObject
         }
     }
 
-    public bool IsBusy { get => _isBusy; set => SetProperty(ref _isBusy, value); }
+    [JsonIgnore]
+    public bool IsBusy
+    {
+        get => _isBusy;
+        set
+        {
+            if (SetProperty(ref _isBusy, value))
+            {
+                OnPropertyChanged(nameof(IsNotBusy));
+                OnPropertyChanged(nameof(InstallButtonText));
+            }
+        }
+    }
 
+    [JsonIgnore]
+    public bool IsNotBusy => !IsBusy;
+
+    [JsonIgnore]
+    public double DownloadProgress { get => _downloadProgress; set => SetProperty(ref _downloadProgress, value); }
+
+    [JsonIgnore]
+    public bool IsProgressIndeterminate { get => _isProgressIndeterminate; set => SetProperty(ref _isProgressIndeterminate, value); }
+
+    [JsonIgnore]
+    public string InstallProgressText { get => _installProgressText; set => SetProperty(ref _installProgressText, value); }
+
+    [JsonIgnore]
     public string InstallStatusText => IsInstalled ? "Installed" : "Available";
+
+    [JsonIgnore]
     public string MonitorButtonText => IsMonitored ? "Monitored" : "+ Monitor";
+
+    [JsonIgnore]
+    public string InstallButtonText => IsBusy ? "Installing..." : "Install & Setup";
 }
