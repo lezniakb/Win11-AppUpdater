@@ -96,27 +96,39 @@ public sealed class InstallMeItem : ObservableObject
         return !string.IsNullOrWhiteSpace(WingetId) ? $"winget ({WingetId})" : "Official Download";
     }
 
-    public AppEntry ToAppEntry() => new()
+    public AppEntry ToAppEntry()
     {
-        Id = Id,
-        Name = Name,
-        Category = Category,
-        Description = Description,
-        WingetId = WingetId,
-        GithubRepo = GithubRepo,
-        GithubAssetPattern = GithubAssetPattern,
-        ExecutableName = ExecutableName,
-        RegistryMatchName = Name,
-        HomepageUrl = HomepageUrl,
-        DefaultFolderName = string.IsNullOrWhiteSpace(DefaultFolderName) ? Name.Replace(" ", "") : DefaultFolderName,
-        IsPortable = IsPortable,
-        IsSystemService = IsSystemService,
-        SystemInstallCommand = SystemInstallCommand,
-        SystemInstallArgs = SystemInstallArgs,
-        UpdateMethod = IsPortable && !string.IsNullOrWhiteSpace(GithubRepo)
-            ? (GithubAssetPattern?.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) == true ? AppUpdateMethod.GitHubPortableExe : AppUpdateMethod.GitHubPortableZip)
-            : !string.IsNullOrWhiteSpace(WingetId)
-                ? AppUpdateMethod.Winget
-                : AppUpdateMethod.ManualDownload
-    };
+        var cliVersionArgs = ExecutableName?.ToLowerInvariant() switch
+        {
+            "ffmpeg.exe" => "-version",
+            "yt-dlp.exe" or "wsl.exe" or "node.exe" or "python.exe" or "git.exe" or "ollama.exe" or "openvpn.exe" => "--version",
+            "ssh.exe" => "-V",
+            _ => null // Never launch GUI apps (Bloodborne.exe, CUETools.exe, Signal.exe, etc.) during version detection!
+        };
+
+        return new AppEntry
+        {
+            Id = Id,
+            Name = Name,
+            Category = Category,
+            Description = Description,
+            WingetId = WingetId,
+            GithubRepo = GithubRepo,
+            GithubAssetPattern = GithubAssetPattern,
+            ExecutableName = ExecutableName,
+            VersionArguments = cliVersionArgs,
+            RegistryMatchName = Name,
+            HomepageUrl = HomepageUrl,
+            DefaultFolderName = string.IsNullOrWhiteSpace(DefaultFolderName) ? Name.Replace(" ", "") : DefaultFolderName,
+            IsPortable = IsPortable,
+            IsSystemService = IsSystemService,
+            SystemInstallCommand = SystemInstallCommand,
+            SystemInstallArgs = SystemInstallArgs,
+            UpdateMethod = IsPortable && !string.IsNullOrWhiteSpace(GithubRepo)
+                ? (GithubAssetPattern?.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) == true ? AppUpdateMethod.GitHubPortableExe : AppUpdateMethod.GitHubPortableZip)
+                : !string.IsNullOrWhiteSpace(WingetId)
+                    ? AppUpdateMethod.Winget
+                    : AppUpdateMethod.ManualDownload
+        };
+    }
 }

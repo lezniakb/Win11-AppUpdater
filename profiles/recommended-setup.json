@@ -1154,5 +1154,20 @@
     "IsSystemCritical": false,
     "DefaultFolderName": "OpenDriverUpdater",
     "PreferredMethod": 2
+  },
+  {
+    "Id": "im-bloodborne-pc",
+    "Name": "Bloodborne PC (Supermedo)",
+    "Category": "Gaming & Launchers",
+    "Description": "Unofficial native Windows port & launcher for Bloodborne with DLSS/FSR, unlocked FPS & mod support (requires your own game dump; deploys to C:\\Tools\\BloodbornePC).",
+    "GithubRepo": "Supermedo/bloodborne_pc",
+    "GithubAssetPattern": ".zip",
+    "ExecutableName": "Bloodborne.exe",
+    "RegistryMatchName": "Bloodborne",
+    "HomepageUrl": "https://github.com/Supermedo/bloodborne_pc",
+    "IsPortable": true,
+    "IsSystemCritical": false,
+    "DefaultFolderName": "BloodbornePC",
+    "PreferredMethod": 2
   }
 ]

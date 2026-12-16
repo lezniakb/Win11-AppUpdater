@@ -69,26 +69,40 @@ public sealed class RecommendedAppItem : ObservableObject
                 ? $"winget ({WingetId})"
                 : "Official";
 
-    public AppEntry ToAppEntry() => new()
+    public AppEntry ToAppEntry()
     {
-        Id = Id,
-        Name = Name,
-        Category = Category,
-        Description = Description,
-        WingetId = WingetId,
-        GithubRepo = GithubRepo,
-        GithubAssetPattern = GithubAssetPattern,
-        ExecutableName = ExecutableName,
-        RegistryMatchName = RegistryMatchName ?? Name,
-        HomepageUrl = HomepageUrl,
-        DefaultFolderName = string.IsNullOrWhiteSpace(DefaultFolderName) ? Name.Replace(" ", "") : DefaultFolderName,
-        IsPortable = IsPortable,
-        IsSystemCritical = IsSystemCritical,
-        IsSystemService = IsSystemService,
-        SystemInstallCommand = SystemInstallCommand,
-        SystemInstallArgs = SystemInstallArgs,
-        UpdateMethod = UpdateMethod
-    };
+        var cliVersionArgs = ExecutableName?.ToLowerInvariant() switch
+        {
+            "ffmpeg.exe" => "-version",
+            "yt-dlp.exe" or "wsl.exe" or "node.exe" or "python.exe" or "git.exe" or "ollama.exe" or "openvpn.exe" or "vboxmanage.exe" => "--version",
+            "ssh.exe" => "-V",
+            "openssl.exe" => "version",
+            "java.exe" => "-version",
+            _ => null
+        };
+
+        return new AppEntry
+        {
+            Id = Id,
+            Name = Name,
+            Category = Category,
+            Description = Description,
+            WingetId = WingetId,
+            GithubRepo = GithubRepo,
+            GithubAssetPattern = GithubAssetPattern,
+            ExecutableName = ExecutableName,
+            VersionArguments = cliVersionArgs,
+            RegistryMatchName = RegistryMatchName ?? Name,
+            HomepageUrl = HomepageUrl,
+            DefaultFolderName = string.IsNullOrWhiteSpace(DefaultFolderName) ? Name.Replace(" ", "") : DefaultFolderName,
+            IsPortable = IsPortable,
+            IsSystemCritical = IsSystemCritical,
+            IsSystemService = IsSystemService,
+            SystemInstallCommand = SystemInstallCommand,
+            SystemInstallArgs = SystemInstallArgs,
+            UpdateMethod = UpdateMethod
+        };
+    }
 
     public string GetDefaultTargetPath(string portableRoot)
     {
