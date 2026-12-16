@@ -478,7 +478,7 @@ public sealed class MainViewModel : ObservableObject
         _wingetService = new WingetService();
         _discoveryService = new AppDiscoveryService();
         _versionCheckService = new VersionCheckService(_wingetService);
-        _installerService = new AppInstallerService(_wingetService);
+        _installerService = new AppInstallerService(_wingetService, _versionCheckService);
         _driverScannerService = new DriverScannerService();
         _windowsUpdateService = new WindowsUpdateService();
         _restorePointService = new RestorePointService();
@@ -1393,7 +1393,7 @@ public sealed class MainViewModel : ObservableObject
             (bool ok, string msg) installResult;
             try
             {
-                installResult = await _installerService.InstallAndPrepareAppAsync(dlg.ResultRequest, line => ReportLiveLine(app.Name, line));
+                installResult = await _installerService.InstallAndPrepareAppAsync(dlg.ResultRequest, line => ReportLiveLine(app.Name, line), settings: Settings);
             }
             finally
             {
@@ -1656,11 +1656,31 @@ public sealed class MainViewModel : ObservableObject
         await _versionCheckService.CheckLatestVersionAsync(app, Settings, singleWingetUpgrades, msg => Log("WARN", "Verify", msg));
         RefreshAppPinAndBackupState(app);
 
-        // Do NOT call AppsView.Refresh() so only this single row updates smoothly in-place!
+        // Do NOT call AppsView.Refresh() or full SyncRecommendedStateAsync() so ONLY this single row updates fast & cleanly!
         ActionableAppsView.Refresh();
         SyncCatalogState();
-        await SyncRecommendedStateAsync();
+        SyncSingleRecommendedItemInPlace(app);
         NotifyCountersChanged();
+    }
+
+    private void SyncSingleRecommendedItemInPlace(AppEntry app)
+    {
+        var rec = RecommendedApps.FirstOrDefault(r =>
+            r.Id.Equals(app.Id, StringComparison.OrdinalIgnoreCase) ||
+            (!string.IsNullOrWhiteSpace(app.WingetId) && !KnownAppsResolver.IsSyntheticWingetId(app.WingetId) &&
+             app.WingetId.Equals(r.WingetId, StringComparison.OrdinalIgnoreCase)) ||
+            KnownAppsResolver.NormalizeAppName(app.Name).Equals(KnownAppsResolver.NormalizeAppName(r.Name), StringComparison.OrdinalIgnoreCase));
+
+        if (rec is null) return;
+
+        bool installed = app.Status != AppUpdateStatus.NotInstalled && !string.IsNullOrWhiteSpace(app.InstalledVersion);
+        rec.IsInstalled = installed;
+        rec.InstalledVersion = installed ? (app.InstalledVersion ?? "Installed") : "Not installed";
+        rec.CurrentOrTargetFolder = installed && !string.IsNullOrWhiteSpace(app.InstallPath)
+            ? app.InstallPath
+            : rec.GetDefaultTargetPath(Settings.DefaultPortableRoot);
+        rec.StatusMessage = installed ? "Detected on this PC" : "Ready to install";
+        if (installed) rec.IsSelected = false;
     }
 
     private async Task UpdateAllAvailableAppsAsync()
@@ -1772,7 +1792,7 @@ public sealed class MainViewModel : ObservableObject
         BeginOperationProgress($"Installing {item.Name}...", indeterminate: true);
         try
         {
-            var (ok, msg) = await _installerService.InstallAndPrepareAppAsync(dlg.ResultRequest, line => ReportLiveLine(item.Name, line));
+            var (ok, msg) = await _installerService.InstallAndPrepareAppAsync(dlg.ResultRequest, line => ReportLiveLine(item.Name, line), settings: Settings);
             item.StatusMessage = ok ? "Installed" : "Install failed";
             Log(ok ? "INFO" : "ERROR", "Recommended", msg);
             if (ok)
@@ -1812,7 +1832,7 @@ public sealed class MainViewModel : ObservableObject
                 CreateDesktopShortcut: !entry.IsSystemService && Settings.CreateDesktopShortcutsForApps);
 
             item.StatusMessage = entry.IsSystemService ? "Installing system service..." : $"Installing into {targetFolder}...";
-            var (ok, msg) = await _installerService.InstallAndPrepareAppAsync(req, line => ReportLiveLine(item.Name, line, updateSingleItemProgress: !isBatch));
+            var (ok, msg) = await _installerService.InstallAndPrepareAppAsync(req, line => ReportLiveLine(item.Name, line, updateSingleItemProgress: !isBatch), settings: Settings);
             item.StatusMessage = ok ? "Installed successfully" : "Failed (see log)";
             Log(ok ? "INFO" : "ERROR", "Recommended", msg);
 
@@ -2376,7 +2396,7 @@ public sealed class MainViewModel : ObservableObject
 
         try
         {
-            var (ok, msg) = await _installerService.InstallAndPrepareAppAsync(dlg.ResultRequest, OnCatalogLine);
+            var (ok, msg) = await _installerService.InstallAndPrepareAppAsync(dlg.ResultRequest, OnCatalogLine, settings: Settings);
             StatusMessage = msg;
             Log(ok ? "INFO" : "ERROR", "CatalogInstall", msg);
 

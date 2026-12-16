@@ -592,7 +592,6 @@
     "Name": "WinCDEmu",
     "Category": "Utilities",
     "Description": "Open-source CD/DVD/BD ISO image mounter.",
-    "WingetId": "Sysprogs.WinCDEmu",
     "GithubRepo": "sysprogs/WinCDEmu",
     "ExecutableName": "vmnt.exe",
     "RegistryMatchName": "WinCDEmu",
@@ -600,7 +599,7 @@
     "IsPortable": false,
     "IsSystemCritical": false,
     "DefaultFolderName": "WinCDEmu",
-    "PreferredMethod": 0
+    "PreferredMethod": 5
   },
   {
     "Id": "filezilla",
@@ -977,13 +976,12 @@
     "Name": "NVIDIA App",
     "Category": "Monitoring & Hardware",
     "Description": "Official NVIDIA driver manager, ShadowPlay recorder & GPU control app.",
-    "WingetId": "Nvidia.NvidiaApp",
     "RegistryMatchName": "NVIDIA App",
     "HomepageUrl": "https://www.nvidia.com/en-us/software/nvidia-app/",
     "IsPortable": false,
     "IsSystemCritical": false,
     "DefaultFolderName": "NvidiaApp",
-    "PreferredMethod": 0
+    "PreferredMethod": 4
   },
   {
     "Id": "im-cuetools",
@@ -1083,13 +1081,12 @@
     "Name": "Bitdefender Antivirus Free",
     "Category": "Security & Privacy",
     "Description": "Lightweight real-time antivirus protection (self-updating).",
-    "WingetId": "Bitdefender.AntivirusFree",
     "RegistryMatchName": "Bitdefender Antivirus Free",
     "HomepageUrl": "https://www.bitdefender.com/solutions/free.html",
     "IsPortable": false,
     "IsSystemCritical": false,
     "DefaultFolderName": "Bitdefender",
-    "PreferredMethod": 0
+    "PreferredMethod": 4
   },
   {
     "Id": "im-powertoys",

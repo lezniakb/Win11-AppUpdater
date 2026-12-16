@@ -19,6 +19,7 @@ public sealed record InstallRequest(
 public sealed class AppInstallerService
 {
     private readonly WingetService _wingetService;
+    private readonly VersionCheckService? _versionCheckService;
     private readonly HttpClient _httpClient;
 
     [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Auto)]
@@ -30,9 +31,10 @@ public sealed class AppInstallerService
     private const uint SMTO_ABORTIFHUNG = 0x0002;
     private static readonly IntPtr HWND_BROADCAST = new(0xffff);
 
-    public AppInstallerService(WingetService wingetService)
+    public AppInstallerService(WingetService wingetService, VersionCheckService? versionCheckService = null)
     {
         _wingetService = wingetService;
+        _versionCheckService = versionCheckService;
         _httpClient = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
         _httpClient.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("Win11UpdateChecker", "1.0"));
     }
@@ -161,7 +163,8 @@ public sealed class AppInstallerService
     public async Task<(bool Success, string Message)> InstallAndPrepareAppAsync(
         InstallRequest request,
         Action<string>? onLog = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        AppSettings? settings = null)
     {
         var app = request.App;
         app.IsBusy = true;
@@ -219,14 +222,52 @@ public sealed class AppInstallerService
                 onLog?.Invoke($"Prepared installation directory: {request.TargetFolder}");
             }
 
-            // Install via winget (prefer C:\Tools\<AppName> via --location, with automatic native fallback if installer rejects custom location)
+            // Install via winget (prefer C:\Tools\<AppName> via --location, with smart fallback on 0x8A150014 or unsupported --location)
             if (!string.IsNullOrWhiteSpace(app.WingetId) && _wingetService.IsAvailable)
             {
                 var customLoc = hasTargetFolder ? request.TargetFolder : null;
                 var res = await _wingetService.InstallPackageAsync(app.WingetId, customLoc, onLog, ct);
                 bool usedNativeFallback = false;
 
-                if (res.ExitCode is not (0 or 3010 or WingetService.ExitCodeNoApplicableUpdate) && !string.IsNullOrWhiteSpace(customLoc))
+                // If winget says 0x8A150014 (No package found matching input criteria), do NOT retry the same missing ID!
+                // Instead, auto-search winget by name OR fall back directly to GitHub Releases!
+                if (res.ExitCode == WingetService.ExitCodeNoAppFound)
+                {
+                    onLog?.Invoke($"Package ID '{app.WingetId}' was not found in winget (0x8A150014). Checking winget by name & GitHub Releases...");
+
+                    var resolvedPkg = await _wingetService.TryAutoResolvePackageAsync(app.Name, ct);
+                    if (resolvedPkg is not null &&
+                        !string.IsNullOrWhiteSpace(resolvedPkg.Id) &&
+                        !resolvedPkg.Id.Equals(app.WingetId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        onLog?.Invoke($"Resolved alternative winget package '{resolvedPkg.Id}' for {app.Name}; installing...");
+                        app.WingetId = resolvedPkg.Id;
+                        res = await _wingetService.InstallPackageAsync(app.WingetId, customLoc, onLog, ct);
+                        if (res.ExitCode is not (0 or 3010 or WingetService.ExitCodeNoApplicableUpdate) && !string.IsNullOrWhiteSpace(customLoc))
+                        {
+                            TryDeleteEmptyDirectory(customLoc, folderCreatedNow);
+                            res = await _wingetService.InstallPackageAsync(app.WingetId, customLocation: null, onLog, ct);
+                            usedNativeFallback = true;
+                        }
+                    }
+
+                    // If winget still didn't succeed, fall back directly to GitHub Release download (resolving asset URL on the fly!)
+                    if (res.ExitCode is not (0 or 3010 or WingetService.ExitCodeNoApplicableUpdate))
+                    {
+                        if (string.IsNullOrWhiteSpace(app.DirectDownloadUrl) && !string.IsNullOrWhiteSpace(app.GithubRepo) && _versionCheckService is not null)
+                        {
+                            onLog?.Invoke($"Resolving latest Windows release from GitHub ({app.GithubRepo})...");
+                            await _versionCheckService.ResolveGitHubAssetDownloadUrlAsync(app, settings ?? new AppSettings(), ct);
+                        }
+
+                        if (!string.IsNullOrWhiteSpace(app.DirectDownloadUrl))
+                        {
+                            onLog?.Invoke($"Downloading {app.Name} directly from GitHub Releases...");
+                            return await DownloadAndDeployGitHubAssetAsync(app, request.TargetFolder, request.AddToUserPath, request.CreateStartMenuShortcut, request.CreateDesktopShortcut, onLog, ct);
+                        }
+                    }
+                }
+                else if (res.ExitCode is not (0 or 3010 or WingetService.ExitCodeNoApplicableUpdate) && !string.IsNullOrWhiteSpace(customLoc))
                 {
                     onLog?.Invoke($"Installer for {app.Name} did not accept custom location '{customLoc}' (exit {res.ExitCode}); retrying native Windows installation...");
                     TryDeleteEmptyDirectory(customLoc, folderCreatedNow);
@@ -390,17 +431,26 @@ public sealed class AppInstallerService
                 return (false, $"Setup installer exited with code {res.ExitCode} for {app.Name}.\n\n{DiagnosticLogger.FormatProcessFailure(fileName, string.Empty, res)}");
             }
 
-            // Case C: Portable ZIP Archive (.zip) -> deploy directly into C:\Tools\<AppName>
+            // Case C: Portable Archive (.zip or .7z) -> deploy directly into C:\Tools\<AppName>
             Directory.CreateDirectory(targetFolder);
             onLog?.Invoke($"Download complete. Deploying into {targetFolder}...");
 
-            if (fileName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+            if (fileName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) || fileName.EndsWith(".7z", StringComparison.OrdinalIgnoreCase))
             {
                 var extractDir = Path.Combine(Path.GetTempPath(), $"Win11UC_Extract_{Guid.NewGuid():N}");
                 Directory.CreateDirectory(extractDir);
                 try
                 {
-                    ZipFile.ExtractToDirectory(tempFile, extractDir, overwriteFiles: true);
+                    if (fileName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                    {
+                        ZipFile.ExtractToDirectory(tempFile, extractDir, overwriteFiles: true);
+                    }
+                    else
+                    {
+                        var (extOk, extErr) = await Extract7zArchiveAsync(tempFile, extractDir, onLog, ct);
+                        if (!extOk)
+                            return (false, $"Downloaded '{fileName}' for {app.Name}, but failed to extract .7z archive:\n\n{extErr}");
+                    }
 
                     var topDirs = Directory.GetDirectories(extractDir);
                     var topFiles = Directory.GetFiles(extractDir);
@@ -481,6 +531,39 @@ public sealed class AppInstallerService
             return Directory.GetParent(detectedPath.TrimEnd('\\'))?.FullName ?? detectedPath;
         }
         return detectedPath;
+    }
+
+    private static async Task<(bool Success, string Error)> Extract7zArchiveAsync(
+        string archivePath,
+        string destinationDir,
+        Action<string>? onLog,
+        CancellationToken ct)
+    {
+        // 1. Prefer 7-Zip CLI if installed (fast, handles all 7z compression methods)
+        var sevenZipPaths = new[]
+        {
+            @"C:\Program Files\7-Zip\7z.exe",
+            @"C:\Program Files (x86)\7-Zip\7z.exe",
+            ProcessRunner.FindExecutableInPath("7z.exe")
+        };
+
+        var sevenZip = sevenZipPaths.FirstOrDefault(p => !string.IsNullOrWhiteSpace(p) && File.Exists(p));
+        if (!string.IsNullOrWhiteSpace(sevenZip))
+        {
+            onLog?.Invoke($"Extracting .7z archive with 7-Zip ({sevenZip})...");
+            var res = await ProcessRunner.RunAsync(sevenZip, $"x \"{archivePath}\" -o\"{destinationDir}\" -y", timeoutMs: 300_000, cancellationToken: ct);
+            if (res.ExitCode == 0)
+                return (true, string.Empty);
+            DiagnosticLogger.Warn("Extract7z", $"7z.exe exited {res.ExitCode}; trying Windows 11 native tar.exe...");
+        }
+
+        // 2. Fallback: Windows 11 built-in bsdtar (tar.exe supports .7z natively on Win11!)
+        onLog?.Invoke("Extracting .7z archive with Windows built-in tar.exe...");
+        var tarRes = await ProcessRunner.RunAsync("tar.exe", $"-xf \"{archivePath}\" -C \"{destinationDir}\"", timeoutMs: 300_000, cancellationToken: ct);
+        if (tarRes.ExitCode == 0)
+            return (true, string.Empty);
+
+        return (false, DiagnosticLogger.FormatProcessFailure("tar.exe", $"-xf \"{archivePath}\" -C \"{destinationDir}\"", tarRes));
     }
 
     private static void CopyDirectoryRecursive(string sourceDir, string destDir)

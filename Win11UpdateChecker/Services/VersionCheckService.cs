@@ -380,6 +380,27 @@ public sealed class VersionCheckService
         return null;
     }
 
+    public async Task<string?> ResolveGitHubAssetDownloadUrlAsync(AppEntry app, AppSettings settings, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(app.GithubRepo)) return null;
+        var gh = await FetchGitHubLatestSmartAsync(
+            app.GithubRepo,
+            app.GithubAssetPattern,
+            needsAssetDownloadUrl: true,
+            preferPortableZip: app.IsPortable,
+            settings,
+            ct);
+        if (gh is not null)
+        {
+            if (!string.IsNullOrWhiteSpace(gh.HtmlUrl))
+                app.ReleaseNotesUrl = gh.HtmlUrl;
+            if (!string.IsNullOrWhiteSpace(gh.AssetDownloadUrl))
+                app.DirectDownloadUrl = gh.AssetDownloadUrl;
+            return gh.AssetDownloadUrl;
+        }
+        return null;
+    }
+
     private async Task<GitHubReleaseResult?> FetchGitHubLatestApiAsync(
         string repo,
         string? assetPattern,
@@ -507,6 +528,7 @@ public sealed class VersionCheckService
             if (preferPortableZip)
             {
                 if (n.EndsWith(".zip")) score += 35;
+                else if (n.EndsWith(".7z")) score += 32;
                 else if (n.EndsWith(".msi")) score += 25;
                 else if (n.EndsWith(".exe")) score += 20;
             }
@@ -514,7 +536,8 @@ public sealed class VersionCheckService
             {
                 if (n.EndsWith(".msi")) score += 35;
                 else if (n.EndsWith(".exe")) score += 30;
-                else if (n.EndsWith(".zip")) score += 15;
+                else if (n.EndsWith(".zip")) score += 18;
+                else if (n.EndsWith(".7z")) score += 16;
             }
 
             return score;
@@ -526,7 +549,7 @@ public sealed class VersionCheckService
     private static bool IsWindowsCompatibleAsset(string name)
     {
         var n = name.ToLowerInvariant();
-        if (!(n.EndsWith(".zip") || n.EndsWith(".msi") || n.EndsWith(".exe")))
+        if (!(n.EndsWith(".zip") || n.EndsWith(".7z") || n.EndsWith(".msi") || n.EndsWith(".exe")))
             return false;
         if (n.Contains("linux") || n.Contains("macos") || n.Contains("darwin") || n.Contains("osx") ||
             n.Contains("ubuntu") || n.Contains("debian") || n.Contains("fedora") || n.Contains("freebsd") ||
