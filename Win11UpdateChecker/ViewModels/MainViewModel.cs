@@ -66,6 +66,11 @@ public sealed class MainViewModel : ObservableObject
     private bool _showOnlyMissingRuntimes;
     private bool _runtimesDetectedOnce;
 
+    // Recommended Setup filters
+    private string _recommendedSearchText = string.Empty;
+    private string _selectedRecommendedCategory = "All Categories";
+    private bool _showOnlyMissingRecommended;
+
     // Install Me (Post-Format, unmonitored) filters
     private string _installMeSearchText = string.Empty;
     private string _selectedInstallMeCategory = "All Categories";
@@ -89,6 +94,7 @@ public sealed class MainViewModel : ObservableObject
     public ObservableCollection<string> ScanFolders { get; } = new();
     public ObservableCollection<string> ExtraExcludedFolders { get; } = new();
     public ObservableCollection<string> DriverClasses { get; } = new() { "All Classes" };
+    public ObservableCollection<string> RecommendedCategories { get; } = new() { "All Categories" };
 
     public ICollectionView AppsView { get; }
     public ICollectionView DriversView { get; }
@@ -215,6 +221,10 @@ public sealed class MainViewModel : ObservableObject
     public string RuntimeSearchText { get => _runtimeSearchText; set { if (SetProperty(ref _runtimeSearchText, value)) RuntimesView.Refresh(); } }
     public string SelectedRuntimeCategory { get => _selectedRuntimeCategory; set { if (SetProperty(ref _selectedRuntimeCategory, value)) RuntimesView.Refresh(); } }
     public bool ShowOnlyMissingRuntimes { get => _showOnlyMissingRuntimes; set { if (SetProperty(ref _showOnlyMissingRuntimes, value)) RuntimesView.Refresh(); } }
+
+    public string RecommendedSearchText { get => _recommendedSearchText; set { if (SetProperty(ref _recommendedSearchText, value)) RecommendedView.Refresh(); } }
+    public string SelectedRecommendedCategory { get => _selectedRecommendedCategory; set { if (SetProperty(ref _selectedRecommendedCategory, value)) RecommendedView.Refresh(); } }
+    public bool ShowOnlyMissingRecommended { get => _showOnlyMissingRecommended; set { if (SetProperty(ref _showOnlyMissingRecommended, value)) RecommendedView.Refresh(); } }
 
     public string InstallMeSearchText { get => _installMeSearchText; set { if (SetProperty(ref _installMeSearchText, value)) InstallMeView.Refresh(); } }
     public string SelectedInstallMeCategory { get => _selectedInstallMeCategory; set { if (SetProperty(ref _selectedInstallMeCategory, value)) InstallMeView.Refresh(); } }
@@ -409,10 +419,15 @@ public sealed class MainViewModel : ObservableObject
     public AsyncRelayCommand RefreshInstallMeCommand { get; }
     public AsyncRelayCommand InstallSelectedInstallMeCommand { get; }
     public AsyncRelayCommand InstallSingleInstallMeCommand { get; }
+    public AsyncRelayCommand DetectAndAddPcAppsToInstallMeCommand { get; }
     public RelayCommand SelectBrowsersInstallMeCommand { get; }
     public RelayCommand SelectGamingInstallMeCommand { get; }
     public RelayCommand SelectEssentialsInstallMeCommand { get; }
     public RelayCommand DeselectAllInstallMeCommand { get; }
+    public RelayCommand RemoveInstallMeCommand { get; }
+    public RelayCommand RestoreRemovedInstallMeCommand { get; }
+    public RelayCommand ExportInstallMeProfileCommand { get; }
+    public RelayCommand ImportInstallMeProfileCommand { get; }
 
     public RelayCommand AddCustomAppCommand { get; }
     public RelayCommand CancelScanCommand { get; }
@@ -438,10 +453,12 @@ public sealed class MainViewModel : ObservableObject
     public RelayCommand NavigateTabCommand { get; }
 
     // Recommended Configuration commands
+    public AsyncRelayCommand DetectAllPcAppsToRecommendedCommand { get; }
     public RelayCommand SelectAllMissingRecommendedCommand { get; }
     public RelayCommand SelectAllRecommendedCommand { get; }
     public RelayCommand DeselectAllRecommendedCommand { get; }
     public RelayCommand RemoveRecommendedCommand { get; }
+    public RelayCommand RestoreRemovedRecommendedCommand { get; }
     public RelayCommand SnapshotDetectedToRecommendedCommand { get; }
     public RelayCommand ExportRecommendedProfileCommand { get; }
     public RelayCommand ImportRecommendedProfileCommand { get; }
@@ -509,6 +526,7 @@ public sealed class MainViewModel : ObservableObject
         CatalogView.SortDescriptions.Add(new SortDescription(nameof(CatalogApp.Name), ListSortDirection.Ascending));
 
         RecommendedView = CollectionViewSource.GetDefaultView(RecommendedApps);
+        RecommendedView.Filter = FilterRecommended;
         RecommendedView.SortDescriptions.Add(new SortDescription(nameof(RecommendedAppItem.Name), ListSortDirection.Ascending));
 
         InstallMeView = CollectionViewSource.GetDefaultView(InstallMeApps);
@@ -551,10 +569,15 @@ public sealed class MainViewModel : ObservableObject
         RefreshInstallMeCommand = new AsyncRelayCommand(RefreshInstallMeDetectionAsync);
         InstallSelectedInstallMeCommand = new AsyncRelayCommand(InstallSelectedInstallMeAsync);
         InstallSingleInstallMeCommand = new AsyncRelayCommand(async p => { if (p is InstallMeItem item) await InstallSingleInstallMeAsync(item); });
+        DetectAndAddPcAppsToInstallMeCommand = new AsyncRelayCommand(DetectAndAddPcAppsToInstallMeAsync);
         SelectBrowsersInstallMeCommand = new RelayCommand(() => { foreach (var i in InstallMeApps) i.IsSelected = i.IsBrowserPreset && !i.IsInstalled; });
         SelectGamingInstallMeCommand = new RelayCommand(() => { foreach (var i in InstallMeApps) i.IsSelected = i.IsGamingPreset && !i.IsInstalled; });
         SelectEssentialsInstallMeCommand = new RelayCommand(() => { foreach (var i in InstallMeApps) i.IsSelected = i.IsEssentialsPreset && !i.IsInstalled; });
         DeselectAllInstallMeCommand = new RelayCommand(() => { foreach (var i in InstallMeApps) i.IsSelected = false; });
+        RemoveInstallMeCommand = new RelayCommand(p => { if (p is InstallMeItem item) RemoveInstallMeItem(item); });
+        RestoreRemovedInstallMeCommand = new RelayCommand(RestoreRemovedInstallMe);
+        ExportInstallMeProfileCommand = new RelayCommand(ExportInstallMeProfile);
+        ImportInstallMeProfileCommand = new RelayCommand(ImportInstallMeProfile);
 
         AddCustomAppCommand = new RelayCommand(OpenCustomAppDialog);
         CancelScanCommand = new RelayCommand(() => { _activeScanCts?.Cancel(); StatusMessage = "Cancelling active scan..."; });
@@ -583,10 +606,12 @@ public sealed class MainViewModel : ObservableObject
         OpenWindowsUpdateSettingsCommand = new RelayCommand(() => ProcessRunner.OpenUrl("ms-settings:windowsupdate"));
         NavigateTabCommand = new RelayCommand(p => { if (int.TryParse(p?.ToString(), out int idx)) SelectedTabIndex = idx; });
 
+        DetectAllPcAppsToRecommendedCommand = new AsyncRelayCommand(DetectAllPcAppsToRecommendedAsync);
         SelectAllMissingRecommendedCommand = new RelayCommand(() => { foreach (var r in RecommendedApps) r.IsSelected = !r.IsInstalled; });
         SelectAllRecommendedCommand = new RelayCommand(() => { foreach (var r in RecommendedApps) r.IsSelected = true; });
         DeselectAllRecommendedCommand = new RelayCommand(() => { foreach (var r in RecommendedApps) r.IsSelected = false; });
         RemoveRecommendedCommand = new RelayCommand(p => { if (p is RecommendedAppItem r) RemoveRecommendedItem(r); });
+        RestoreRemovedRecommendedCommand = new RelayCommand(RestoreRemovedRecommended);
         SnapshotDetectedToRecommendedCommand = new RelayCommand(SnapshotDetectedAppsToRecommended);
         ExportRecommendedProfileCommand = new RelayCommand(ExportRecommendedProfile);
         ImportRecommendedProfileCommand = new RelayCommand(ImportRecommendedProfile);
@@ -676,12 +701,66 @@ public sealed class MainViewModel : ObservableObject
         foreach (var rt in _runtimeCatalogService.GetCatalog())
             RuntimeLibraries.Add(rt);
 
-        InstallMeApps.Clear();
-        foreach (var im in _installMeCatalogService.GetCatalog())
-            InstallMeApps.Add(im);
-
+        RebuildInstallMeApps();
         RebuildRecommendedApps();
         SyncCatalogState();
+        NotifyCountersChanged();
+    }
+
+    private bool IsInstallMeRemoved(string? id, string? name)
+    {
+        if (Settings.RemovedInstallMeIds.Count == 0) return false;
+        if (!string.IsNullOrWhiteSpace(id) && Settings.RemovedInstallMeIds.Contains(id, StringComparer.OrdinalIgnoreCase))
+            return true;
+        if (!string.IsNullOrWhiteSpace(name))
+        {
+            var normKey = "name:" + KnownAppsResolver.NormalizeAppName(name);
+            if (Settings.RemovedInstallMeIds.Contains(normKey, StringComparer.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
+    private bool IsRecommendedRemoved(string? id, string? name)
+    {
+        if (Settings.RemovedRecommendedIds.Count == 0) return false;
+        if (!string.IsNullOrWhiteSpace(id) && Settings.RemovedRecommendedIds.Contains(id, StringComparer.OrdinalIgnoreCase))
+            return true;
+        if (!string.IsNullOrWhiteSpace(name))
+        {
+            var normKey = "name:" + KnownAppsResolver.NormalizeAppName(name);
+            if (Settings.RemovedRecommendedIds.Contains(normKey, StringComparer.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
+    private void RebuildInstallMeApps()
+    {
+        InstallMeApps.Clear();
+        var addedIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var addedWinget = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var addedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void TryAdd(InstallMeItem im)
+        {
+            if (IsInstallMeRemoved(im.Id, im.Name)) return;
+            var normName = KnownAppsResolver.NormalizeAppName(im.Name);
+            if (!addedIds.Add(im.Id)) return;
+            if (!string.IsNullOrWhiteSpace(im.WingetId) && !KnownAppsResolver.IsSyntheticWingetId(im.WingetId) && !addedWinget.Add(im.WingetId)) return;
+            if (!string.IsNullOrWhiteSpace(normName) && !addedNames.Add(normName)) return;
+
+            im.CurrentOrTargetLocation = im.GetDefaultTargetLocation(Settings.DefaultPortableRoot);
+            InstallMeApps.Add(im);
+        }
+
+        foreach (var im in _installMeCatalogService.GetCatalog())
+            TryAdd(im);
+
+        foreach (var custom in Settings.CustomInstallMeApps)
+            TryAdd(custom);
+
+        InstallMeView.Refresh();
         NotifyCountersChanged();
     }
 
@@ -701,12 +780,18 @@ public sealed class MainViewModel : ObservableObject
     {
         RecommendedApps.Clear();
 
-        // Start from core requested apps + any currently monitored detected apps + persisted custom recommended items
         var addedIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var addedWinget = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var addedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         void AddFromEntry(AppEntry a)
         {
+            if (IsRecommendedRemoved(a.Id, a.Name)) return;
+            var normName = KnownAppsResolver.NormalizeAppName(a.Name);
             if (!addedIds.Add(a.Id)) return;
+            if (!string.IsNullOrWhiteSpace(a.WingetId) && !KnownAppsResolver.IsSyntheticWingetId(a.WingetId) && !addedWinget.Add(a.WingetId)) return;
+            if (!string.IsNullOrWhiteSpace(normName) && !addedNames.Add(normName)) return;
+
             var installed = a.Status != AppUpdateStatus.NotInstalled && !string.IsNullOrWhiteSpace(a.InstalledVersion);
             var item = new RecommendedAppItem
             {
@@ -738,22 +823,62 @@ public sealed class MainViewModel : ObservableObject
             RecommendedApps.Add(item);
         }
 
+        // 1. All currently monitored apps
         foreach (var app in MonitoredApps)
             AddFromEntry(app);
 
-        // Always include the 8 Storytold Craft Suite apps in Recommended Setup (per user preference)
-        var defaultCraftIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        // 2. Storytold Craft Suite + curated creative/gaming tools
+        var defaultCatalogIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "cat-photocraft", "cat-filmcraft", "cat-lightcraft", "cat-printcraft",
-            "cat-wordcraft", "cat-gridcraft", "cat-deckcraft", "cat-pdfcraft"
+            "cat-wordcraft", "cat-gridcraft", "cat-deckcraft", "cat-pdfcraft",
+            "cat-dlss-swapper", "cat-staxrip", "cat-openrgb", "cat-bcuninstaller"
         };
-        foreach (var craft in CatalogApps.Where(c => defaultCraftIds.Contains(c.Id)))
-            AddFromEntry(_catalogService.ToAppEntry(craft));
+        foreach (var cat in CatalogApps.Where(c => defaultCatalogIds.Contains(c.Id)))
+            AddFromEntry(_catalogService.ToAppEntry(cat));
 
+        // 3. Full PC + Post-Format catalog (Signal, Firefox, Brave, Steam, Discord, launchers, IDEs, portable tools, services)
+        //    User can permanently delete any they don't want with one click!
+        foreach (var im in _installMeCatalogService.GetCatalog())
+            AddFromEntry(im.ToAppEntry());
+
+        // 4. User's persisted custom/imported Recommended Setup apps
         foreach (var customCat in Settings.CustomRecommendedApps)
             AddFromEntry(_catalogService.ToAppEntry(customCat));
 
+        RefreshRecommendedCategories();
+        RecommendedView.Refresh();
         NotifyCountersChanged();
+    }
+
+    private void RefreshRecommendedCategories()
+    {
+        var current = SelectedRecommendedCategory;
+        RecommendedCategories.Clear();
+        RecommendedCategories.Add("All Categories");
+        foreach (var cat in RecommendedApps.Select(r => r.Category).Where(c => !string.IsNullOrWhiteSpace(c)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(c => c))
+            RecommendedCategories.Add(cat);
+
+        if (!RecommendedCategories.Contains(current))
+            SelectedRecommendedCategory = "All Categories";
+    }
+
+    private bool FilterRecommended(object obj)
+    {
+        if (obj is not RecommendedAppItem r) return false;
+        if (ShowOnlyMissingRecommended && r.IsInstalled) return false;
+        if (SelectedRecommendedCategory != "All Categories" && !r.Category.Equals(SelectedRecommendedCategory, StringComparison.OrdinalIgnoreCase))
+            return false;
+        if (!string.IsNullOrWhiteSpace(RecommendedSearchText))
+        {
+            var q = RecommendedSearchText.Trim();
+            return r.Name.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                   r.Category.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                   r.Description.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                   (r.WingetId?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                   r.CurrentOrTargetFolder.Contains(q, StringComparison.OrdinalIgnoreCase);
+        }
+        return true;
     }
 
     private async Task SyncRecommendedStateAsync(bool forceFreshRegistry = false)
@@ -772,9 +897,11 @@ public sealed class MainViewModel : ObservableObject
             .GroupBy(w => w.Id, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
 
-        // 1. Ensure every monitored app is also reflected in RecommendedApps
+        // 1. Ensure every monitored app (unless permanently deleted by user) is reflected in RecommendedApps
         foreach (var app in MonitoredApps)
         {
+            if (IsRecommendedRemoved(app.Id, app.Name)) continue;
+
             var rec = RecommendedApps.FirstOrDefault(r =>
                 r.Id.Equals(app.Id, StringComparison.OrdinalIgnoreCase) ||
                 (!string.IsNullOrWhiteSpace(app.WingetId) && !KnownAppsResolver.IsSyntheticWingetId(app.WingetId) &&
@@ -836,9 +963,22 @@ public sealed class MainViewModel : ObservableObject
             bool detected = probe.Status != AppUpdateStatus.NotInstalled &&
                             (!string.IsNullOrWhiteSpace(probe.InstalledVersion) || !string.IsNullOrWhiteSpace(probe.InstallPath));
 
-            rec.IsSystemService = probe.IsSystemService;
-            rec.SystemInstallCommand = probe.SystemInstallCommand;
-            rec.SystemInstallArgs = probe.SystemInstallArgs;
+            // Special DLL check for DirectX End-User Runtime (d3dx9_43.dll)
+            if (!detected && (rec.WingetId?.Equals("Microsoft.DirectX", StringComparison.OrdinalIgnoreCase) == true || rec.Id.Equals("im-directx", StringComparison.OrdinalIgnoreCase)))
+            {
+                if (File.Exists(@"C:\Windows\System32\d3dx9_43.dll"))
+                {
+                    detected = true;
+                    probe.InstalledVersion = "Installed (System DLL)";
+                    probe.InstallPath = @"C:\Windows\System32";
+                    probe.DetectionSource = "System32";
+                }
+            }
+
+            // Preserve explicit system-service flag from catalog even if KnownAppsResolver didn't have an entry
+            if (probe.IsSystemService) rec.IsSystemService = true;
+            if (!string.IsNullOrWhiteSpace(probe.SystemInstallCommand)) rec.SystemInstallCommand = probe.SystemInstallCommand;
+            if (!string.IsNullOrWhiteSpace(probe.SystemInstallArgs)) rec.SystemInstallArgs = probe.SystemInstallArgs;
 
             if (detected)
             {
@@ -859,6 +999,7 @@ public sealed class MainViewModel : ObservableObject
             }
         }
 
+        RefreshRecommendedCategories();
         RecommendedView.Refresh();
         NotifyCountersChanged();
     }
@@ -869,6 +1010,11 @@ public sealed class MainViewModel : ObservableObject
         {
             if (!r.IsInstalled)
                 r.CurrentOrTargetFolder = r.GetDefaultTargetPath(Settings.DefaultPortableRoot);
+        }
+        foreach (var im in InstallMeApps)
+        {
+            if (!im.IsInstalled)
+                im.CurrentOrTargetLocation = im.GetDefaultTargetLocation(Settings.DefaultPortableRoot);
         }
     }
 
@@ -1334,9 +1480,21 @@ public sealed class MainViewModel : ObservableObject
             Log(ok ? "INFO" : "ERROR", "Recommended", msg);
             if (ok)
             {
-                if (!MonitoredApps.Any(a => a.Id.Equals(entry.Id, StringComparison.OrdinalIgnoreCase)))
+                bool alreadyMonitored = MonitoredApps.Any(a => a.Id.Equals(entry.Id, StringComparison.OrdinalIgnoreCase));
+                bool isUnmonitoredSelfUpdating = item.Id.StartsWith("im-", StringComparison.OrdinalIgnoreCase) && !item.IsPortable && !item.IsSystemService;
+                if (alreadyMonitored)
+                {
+                    await RescanSingleAppInPlaceAsync(entry);
+                }
+                else if (!isUnmonitoredSelfUpdating)
+                {
                     MonitoredApps.Add(entry);
-                await RescanSingleAppInPlaceAsync(entry);
+                    await RescanSingleAppInPlaceAsync(entry);
+                }
+                else
+                {
+                    await SyncRecommendedStateAsync(forceFreshRegistry: true);
+                }
             }
             System.Windows.MessageBox.Show(OwnerWindow, msg, ok ? "Installed" : "Install Issue", MessageBoxButton.OK, ok ? MessageBoxImage.Information : MessageBoxImage.Warning);
         }
@@ -1375,9 +1533,22 @@ public sealed class MainViewModel : ObservableObject
 
             if (ok)
             {
-                if (!MonitoredApps.Any(a => a.Id.Equals(entry.Id, StringComparison.OrdinalIgnoreCase)))
+                bool alreadyMonitored = MonitoredApps.Any(a => a.Id.Equals(entry.Id, StringComparison.OrdinalIgnoreCase));
+                bool isUnmonitoredSelfUpdating = item.Id.StartsWith("im-", StringComparison.OrdinalIgnoreCase) && !item.IsPortable && !item.IsSystemService;
+                if (alreadyMonitored)
+                {
+                    await RescanSingleAppInPlaceAsync(entry);
+                }
+                else if (!isUnmonitoredSelfUpdating)
+                {
                     MonitoredApps.Add(entry);
-                await RescanSingleAppInPlaceAsync(entry);
+                    await RescanSingleAppInPlaceAsync(entry);
+                }
+                else
+                {
+                    item.IsInstalled = true;
+                    item.IsSelected = false;
+                }
             }
             return ok;
         }
@@ -1390,9 +1561,148 @@ public sealed class MainViewModel : ObservableObject
     private void RemoveRecommendedItem(RecommendedAppItem item)
     {
         RecommendedApps.Remove(item);
-        Settings.CustomRecommendedApps.RemoveAll(c => c.Id.Equals(item.Id, StringComparison.OrdinalIgnoreCase));
+        Settings.CustomRecommendedApps.RemoveAll(c =>
+            c.Id.Equals(item.Id, StringComparison.OrdinalIgnoreCase) ||
+            KnownAppsResolver.NormalizeAppName(c.Name).Equals(KnownAppsResolver.NormalizeAppName(item.Name), StringComparison.OrdinalIgnoreCase));
+
+        if (!string.IsNullOrWhiteSpace(item.Id) && !Settings.RemovedRecommendedIds.Contains(item.Id, StringComparer.OrdinalIgnoreCase))
+            Settings.RemovedRecommendedIds.Add(item.Id);
+
+        var normKey = "name:" + KnownAppsResolver.NormalizeAppName(item.Name);
+        if (!Settings.RemovedRecommendedIds.Contains(normKey, StringComparer.OrdinalIgnoreCase))
+            Settings.RemovedRecommendedIds.Add(normKey);
+
         _settingsService.Save(Settings);
+        RefreshRecommendedCategories();
+        RecommendedView.Refresh();
         NotifyCountersChanged();
+        StatusMessage = $"Permanently removed '{item.Name}' from Recommended Setup (use 'Restore Deleted' anytime to bring defaults back).";
+        Log("INFO", "Recommended", StatusMessage);
+    }
+
+    private void RestoreRemovedRecommended()
+    {
+        if (Settings.RemovedRecommendedIds.Count == 0)
+        {
+            StatusMessage = "No deleted Recommended Setup apps to restore.";
+            return;
+        }
+
+        Settings.RemovedRecommendedIds.Clear();
+        _settingsService.Save(Settings);
+        RebuildRecommendedApps();
+        _ = SyncRecommendedStateAsync(forceFreshRegistry: true);
+        StatusMessage = "Restored all previously deleted default apps to Recommended Setup.";
+        Log("INFO", "Recommended", StatusMessage);
+    }
+
+    private async Task DetectAllPcAppsToRecommendedAsync()
+    {
+        try
+        {
+            StatusMessage = "Scanning entire PC (Registry + E:\\Software + C:\\Tools) for additional installed apps...";
+            _cachedRegistryApps = await Task.Run(() => _discoveryService.ReadRegistryApps());
+            if (_cachedWingetInstalled.Count == 0 && Settings.UseWingetSource)
+                _cachedWingetInstalled = await _wingetService.GetInstalledPackagesAsync();
+
+            var excludedFolders = GetAllExcludedFolders();
+            var scanFolders = Settings.AdditionalScanFolders
+                .Append(Settings.DefaultPortableRoot)
+                .Where(s => !string.IsNullOrWhiteSpace(s))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            var candidates = _discoveryService.BuildDiscoveredCandidates(_cachedRegistryApps, scanFolders, _cachedWingetInstalled, Array.Empty<AppEntry>(), excludedFolders);
+
+            int added = 0;
+            foreach (var c in candidates)
+            {
+                if (IsRecommendedRemoved(null, c.Name)) continue;
+
+                var normName = KnownAppsResolver.NormalizeAppName(c.Name);
+                bool exists = RecommendedApps.Any(r =>
+                    KnownAppsResolver.NormalizeAppName(r.Name).Equals(normName, StringComparison.OrdinalIgnoreCase) ||
+                    (!string.IsNullOrWhiteSpace(c.WingetId) && !KnownAppsResolver.IsSyntheticWingetId(c.WingetId) &&
+                     string.Equals(r.WingetId, c.WingetId, StringComparison.OrdinalIgnoreCase)));
+
+                if (exists) continue;
+
+                var sig = KnownAppsResolver.FindSignature(c.Name);
+                var folderName = CatalogService.SanitizeFolderName(c.Name);
+                var id = "pc-rec-" + folderName.ToLowerInvariant();
+                if (IsRecommendedRemoved(id, c.Name)) continue;
+
+                bool isPortable = c.IsPortable;
+                bool isService = sig?.IsSystemService ?? false;
+                var catApp = new CatalogApp
+                {
+                    Id = id,
+                    Name = c.Name,
+                    Category = isPortable ? "Portable Tools (C:\\Tools)" : (sig?.Category ?? "Detected on This PC"),
+                    Description = isPortable
+                        ? $"Portable app detected in {c.InstallLocation} (deploys to C:\\Tools\\{folderName})"
+                        : $"Detected on this PC ({c.Publisher ?? c.Source})",
+                    WingetId = c.WingetId ?? sig?.WingetId,
+                    GithubRepo = sig?.GithubRepo,
+                    ExecutableName = sig?.ExecutableName,
+                    RegistryMatchName = c.Name,
+                    HomepageUrl = sig?.HomepageUrl,
+                    IsPortable = isPortable,
+                    IsSystemCritical = sig?.IsSystemCritical ?? false,
+                    IsSystemService = isService,
+                    SystemInstallCommand = sig?.SystemInstallCommand,
+                    SystemInstallArgs = sig?.SystemInstallArgs,
+                    DefaultFolderName = folderName,
+                    PreferredMethod = !string.IsNullOrWhiteSpace(c.WingetId ?? sig?.WingetId) ? AppUpdateMethod.Winget : AppUpdateMethod.ManualDownload
+                };
+
+                Settings.CustomRecommendedApps.Add(catApp);
+
+                RecommendedApps.Add(new RecommendedAppItem
+                {
+                    Id = catApp.Id,
+                    Name = catApp.Name,
+                    Category = catApp.Category,
+                    Description = catApp.Description,
+                    WingetId = catApp.WingetId,
+                    GithubRepo = catApp.GithubRepo,
+                    ExecutableName = catApp.ExecutableName,
+                    RegistryMatchName = catApp.RegistryMatchName,
+                    HomepageUrl = catApp.HomepageUrl,
+                    IsPortable = catApp.IsPortable,
+                    IsSystemCritical = catApp.IsSystemCritical,
+                    IsSystemService = catApp.IsSystemService,
+                    SystemInstallCommand = catApp.SystemInstallCommand,
+                    SystemInstallArgs = catApp.SystemInstallArgs,
+                    DefaultFolderName = catApp.DefaultFolderName,
+                    UpdateMethod = catApp.PreferredMethod,
+                    IsInstalled = true,
+                    InstalledVersion = string.IsNullOrWhiteSpace(c.Version) ? "Installed" : c.Version,
+                    CurrentOrTargetFolder = !string.IsNullOrWhiteSpace(c.InstallLocation) ? c.InstallLocation : Path.Combine(Settings.DefaultPortableRoot, folderName),
+                    StatusMessage = $"Detected ({c.Source})",
+                    IsSelected = false
+                });
+                added++;
+            }
+
+            if (added > 0)
+            {
+                _settingsService.Save(Settings);
+                RefreshRecommendedCategories();
+                RecommendedView.Refresh();
+                NotifyCountersChanged();
+            }
+
+            StatusMessage = added > 0
+                ? $"Detected and added {added} more PC app(s) to Recommended Setup! Click ✕ on any you don't want."
+                : "No additional undetected PC apps found — your Recommended Setup already includes them.";
+            Log("INFO", "Recommended", StatusMessage);
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"PC app scan error: {ex.Message}";
+            Log("ERROR", "Recommended", DiagnosticLogger.FormatException(ex));
+        }
     }
 
     private void SnapshotDetectedAppsToRecommended()
@@ -2162,7 +2472,7 @@ public sealed class MainViewModel : ObservableObject
     {
         try
         {
-            StatusMessage = "Checking which post-format apps are already installed...";
+            StatusMessage = "Checking which post-format apps are already installed across PC, C:\\Tools, and scan folders...";
             if (_cachedRegistryApps.Count == 0)
                 _cachedRegistryApps = await Task.Run(() => _discoveryService.ReadRegistryApps());
 
@@ -2170,7 +2480,15 @@ public sealed class MainViewModel : ObservableObject
                 .GroupBy(w => w.Id, StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
 
-            await Task.Run(() => _installMeCatalogService.DetectInstalledItems(InstallMeApps, _cachedRegistryApps, wingetMap));
+            var excludedFolders = GetAllExcludedFolders();
+            var scanFolders = Settings.AdditionalScanFolders
+                .Append(Settings.DefaultPortableRoot)
+                .Where(s => !string.IsNullOrWhiteSpace(s))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            await Task.Run(() => _installMeCatalogService.DetectInstalledItems(
+                InstallMeApps, _cachedRegistryApps, wingetMap, scanFolders, Settings.DefaultPortableRoot, excludedFolders));
             _installMeDetectedOnce = true;
             InstallMeView.Refresh();
             NotifyCountersChanged();
@@ -2184,18 +2502,192 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
+    private void RemoveInstallMeItem(InstallMeItem item)
+    {
+        InstallMeApps.Remove(item);
+        Settings.CustomInstallMeApps.RemoveAll(c =>
+            c.Id.Equals(item.Id, StringComparison.OrdinalIgnoreCase) ||
+            KnownAppsResolver.NormalizeAppName(c.Name).Equals(KnownAppsResolver.NormalizeAppName(item.Name), StringComparison.OrdinalIgnoreCase));
+
+        if (!string.IsNullOrWhiteSpace(item.Id) && !Settings.RemovedInstallMeIds.Contains(item.Id, StringComparer.OrdinalIgnoreCase))
+            Settings.RemovedInstallMeIds.Add(item.Id);
+
+        var normKey = "name:" + KnownAppsResolver.NormalizeAppName(item.Name);
+        if (!Settings.RemovedInstallMeIds.Contains(normKey, StringComparer.OrdinalIgnoreCase))
+            Settings.RemovedInstallMeIds.Add(normKey);
+
+        _settingsService.Save(Settings);
+        InstallMeView.Refresh();
+        NotifyCountersChanged();
+        StatusMessage = $"Permanently deleted '{item.Name}' from Install Me (use 'Restore Deleted' anytime to bring defaults back).";
+        Log("INFO", "InstallMe", StatusMessage);
+    }
+
+    private void RestoreRemovedInstallMe()
+    {
+        if (Settings.RemovedInstallMeIds.Count == 0)
+        {
+            StatusMessage = "No deleted Install Me items to restore.";
+            return;
+        }
+
+        Settings.RemovedInstallMeIds.Clear();
+        _settingsService.Save(Settings);
+        RebuildInstallMeApps();
+        _ = RefreshInstallMeDetectionAsync();
+        StatusMessage = "Restored all previously deleted default apps to Install Me.";
+        Log("INFO", "InstallMe", StatusMessage);
+    }
+
+    private async Task DetectAndAddPcAppsToInstallMeAsync()
+    {
+        try
+        {
+            StatusMessage = "Scanning PC Registry & portable folders for additional installed apps to add to Install Me...";
+            _cachedRegistryApps = await Task.Run(() => _discoveryService.ReadRegistryApps());
+            if (_cachedWingetInstalled.Count == 0 && Settings.UseWingetSource)
+                _cachedWingetInstalled = await _wingetService.GetInstalledPackagesAsync();
+
+            var excludedFolders = GetAllExcludedFolders();
+            var scanFolders = Settings.AdditionalScanFolders
+                .Append(Settings.DefaultPortableRoot)
+                .Where(s => !string.IsNullOrWhiteSpace(s))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            var candidates = _discoveryService.BuildDiscoveredCandidates(_cachedRegistryApps, scanFolders, _cachedWingetInstalled, Array.Empty<AppEntry>(), excludedFolders);
+
+            int added = 0;
+            foreach (var c in candidates)
+            {
+                if (IsInstallMeRemoved(null, c.Name)) continue;
+
+                var normName = KnownAppsResolver.NormalizeAppName(c.Name);
+                bool exists = InstallMeApps.Any(i =>
+                    KnownAppsResolver.NormalizeAppName(i.Name).Equals(normName, StringComparison.OrdinalIgnoreCase) ||
+                    (!string.IsNullOrWhiteSpace(c.WingetId) && !KnownAppsResolver.IsSyntheticWingetId(c.WingetId) &&
+                     string.Equals(i.WingetId, c.WingetId, StringComparison.OrdinalIgnoreCase)));
+
+                if (exists) continue;
+
+                var sig = KnownAppsResolver.FindSignature(c.Name);
+                var folderName = CatalogService.SanitizeFolderName(c.Name);
+                var id = "im-pc-" + folderName.ToLowerInvariant();
+                if (IsInstallMeRemoved(id, c.Name)) continue;
+
+                bool isPortable = c.IsPortable;
+                bool isService = sig?.IsSystemService ?? false;
+                var newItem = new InstallMeItem
+                {
+                    Id = id,
+                    Name = c.Name,
+                    Category = isService
+                        ? "System Services & Runtimes"
+                        : isPortable
+                            ? "Portable Tools (C:\\Tools)"
+                            : "Dev, IDEs & Utilities",
+                    Description = isPortable
+                        ? $"Portable folder detected at {c.InstallLocation} — installs to C:\\Tools\\{folderName}"
+                        : $"Detected on this PC ({c.Publisher ?? c.Source})",
+                    Tags = $"{c.Publisher} {c.Source} pc-detected".Trim(),
+                    WingetId = c.WingetId ?? sig?.WingetId,
+                    GithubRepo = sig?.GithubRepo,
+                    ExecutableName = sig?.ExecutableName,
+                    RegistryMatchPattern = System.Text.RegularExpressions.Regex.Escape(KnownAppsResolver.NormalizeAppName(c.Name)),
+                    HomepageUrl = sig?.HomepageUrl,
+                    DefaultFolderName = folderName,
+                    IsPortable = isPortable,
+                    IsSystemService = isService,
+                    SystemInstallCommand = sig?.SystemInstallCommand,
+                    SystemInstallArgs = sig?.SystemInstallArgs,
+                    AutoUpdatesBuiltIn = !isPortable && !isService,
+                    IsInstalled = true,
+                    DetectedVersion = string.IsNullOrWhiteSpace(c.Version) ? "Installed" : c.Version,
+                    CurrentOrTargetLocation = !string.IsNullOrWhiteSpace(c.InstallLocation)
+                        ? c.InstallLocation
+                        : (isPortable ? Path.Combine(Settings.DefaultPortableRoot, folderName) : (c.WingetId ?? "Detected on PC")),
+                    StatusMessage = "Detected on this PC"
+                };
+
+                Settings.CustomInstallMeApps.Add(newItem);
+                InstallMeApps.Add(newItem);
+                added++;
+            }
+
+            if (added > 0)
+            {
+                _settingsService.Save(Settings);
+                InstallMeView.Refresh();
+                NotifyCountersChanged();
+            }
+
+            StatusMessage = added > 0
+                ? $"Detected and added {added} additional PC app(s) to Install Me! Click ✕ on any you don't want."
+                : "No additional undetected PC apps found — your Install Me list already covers them.";
+            Log("INFO", "InstallMe", StatusMessage);
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Install Me PC scan error: {ex.Message}";
+            Log("ERROR", "InstallMe", DiagnosticLogger.FormatException(ex));
+        }
+    }
+
+    private void ExportInstallMeProfile()
+    {
+        var dlg = new Microsoft.Win32.SaveFileDialog
+        {
+            Filter = "Install Me Profile JSON (*.json)|*.json",
+            FileName = "Win11-InstallMe-List.json"
+        };
+        if (dlg.ShowDialog() != true) return;
+
+        var json = JsonSerializer.Serialize(InstallMeApps.ToList(), new JsonSerializerOptions { WriteIndented = true });
+        File.WriteAllText(dlg.FileName, json);
+        StatusMessage = $"Exported {InstallMeApps.Count} Install Me apps to {dlg.FileName}.";
+        Log("INFO", "InstallMe", StatusMessage);
+    }
+
+    private void ImportInstallMeProfile()
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog { Filter = "Install Me Profile JSON (*.json)|*.json" };
+        if (dlg.ShowDialog() != true) return;
+
+        try
+        {
+            var json = File.ReadAllText(dlg.FileName);
+            var list = JsonSerializer.Deserialize<List<InstallMeItem>>(json);
+            if (list is null || list.Count == 0) return;
+
+            Settings.CustomInstallMeApps = list;
+            _settingsService.Save(Settings);
+            RebuildInstallMeApps();
+            _ = RefreshInstallMeDetectionAsync();
+            StatusMessage = $"Imported {list.Count} apps into Install Me.";
+            Log("INFO", "InstallMe", StatusMessage);
+        }
+        catch (Exception ex)
+        {
+            System.Windows.MessageBox.Show(OwnerWindow, $"Failed to import Install Me list: {ex.Message}", "Import Error", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
     private async Task InstallSingleInstallMeAsync(InstallMeItem item)
     {
         if (item.IsBusy) return;
-        if (string.IsNullOrWhiteSpace(item.WingetId))
+        bool hasAutoSource = !string.IsNullOrWhiteSpace(item.WingetId) ||
+                             !string.IsNullOrWhiteSpace(item.GithubRepo) ||
+                             !string.IsNullOrWhiteSpace(item.SystemInstallCommand);
+        if (!hasAutoSource)
         {
             ProcessRunner.OpenUrl(item.HomepageUrl);
             return;
         }
 
+        var targetSummary = item.GetDefaultTargetLocation(Settings.DefaultPortableRoot);
         var confirm = System.Windows.MessageBox.Show(
             OwnerWindow,
-            $"Install '{item.Name}' via winget ({item.WingetId})?\n\nNote: This app will NOT be added to your Monitored Applications list.",
+            $"Install '{item.Name}'?\n\nMode: {item.InstallModeLabel}\nTarget: {targetSummary}\n\nNote: This app will NOT be added to your Monitored Applications list.",
             "Install Application",
             MessageBoxButton.YesNo,
             MessageBoxImage.Question);
@@ -2221,17 +2713,18 @@ public sealed class MainViewModel : ObservableObject
             return;
         }
 
-        var listText = string.Join("\n", selected.Select(i => $"• {i.Name} ({i.WingetId})"));
+        var listText = string.Join("\n", selected.Select(i => $"• {i.Name}  →  {i.GetDefaultTargetLocation(Settings.DefaultPortableRoot)}"));
         var confirm = System.Windows.MessageBox.Show(
             OwnerWindow,
-            $"Ready to install {selected.Count} app(s) via winget:\n\n{listText}\n\nThese apps will NOT be added to your Monitored Applications list. Proceed?",
+            $"Ready to install {selected.Count} app(s):\n\n{listText}\n\nPortable apps go to {Settings.DefaultPortableRoot}\\<AppName> (+ PATH & Shortcuts), system services install natively, and NONE are added to Monitored Applications. Proceed?",
             "Confirm Post-Format Batch Install",
             MessageBoxButton.YesNo,
             MessageBoxImage.Question);
 
         if (confirm != MessageBoxResult.Yes) return;
 
-        if (!PromptRestorePointIfConfigured($"Install Me ({selected.Count} apps)", isDriver: false, isSystemCritical: false))
+        bool anyService = selected.Any(i => i.IsSystemService);
+        if (!PromptRestorePointIfConfigured($"Install Me ({selected.Count} apps)", isDriver: false, isSystemCritical: anyService))
             return;
 
         IsBusy = true;
@@ -2265,38 +2758,50 @@ public sealed class MainViewModel : ObservableObject
     private async Task<(bool Success, string Message)> ExecuteInstallMeCoreAsync(InstallMeItem item)
     {
         item.IsBusy = true;
-        item.StatusMessage = "Installing...";
+        item.StatusMessage = "Preparing...";
         try
         {
-            if (!string.IsNullOrWhiteSpace(item.WingetId) && _wingetService.IsAvailable)
-            {
-                var res = await _wingetService.InstallPackageAsync(item.WingetId, customLocation: null, onLog: l => Log("INFO", item.Name, l));
-                if (res.ExitCode is 0 or 3010 or WingetService.ExitCodeNoApplicableUpdate)
-                {
-                    if (Settings.CreateDesktopShortcutsForApps)
-                    {
-                        var tempEntry = new AppEntry
-                        {
-                            Name = item.Name,
-                            Description = item.Description,
-                            ExecutableName = item.ExecutableName,
-                            DefaultFolderName = CatalogService.SanitizeFolderName(item.Name)
-                        };
-                        AppInstallerService.TryCreateDesktopShortcut(tempEntry, null, l => Log("INFO", "DesktopShortcut", l));
-                    }
+            var entry = item.ToAppEntry();
 
-                    item.IsInstalled = true;
-                    item.IsSelected = false;
-                    item.StatusMessage = "Installed";
-                    return (true, $"{item.Name} installed successfully (not added to Monitored Apps).");
-                }
-                item.StatusMessage = "Failed";
-                return (false, DiagnosticLogger.FormatProcessFailure("winget", $"install --id \"{item.WingetId}\" -e", res));
+            // Resolve latest portable release download URL from GitHub when deploying into C:\Tools
+            if (entry.IsPortable && !string.IsNullOrWhiteSpace(entry.GithubRepo) && string.IsNullOrWhiteSpace(entry.DirectDownloadUrl))
+            {
+                await _versionCheckService.CheckLatestVersionAsync(entry, Settings, new Dictionary<string, WingetPackageInfo>());
             }
 
-            ProcessRunner.OpenUrl(item.HomepageUrl);
-            item.StatusMessage = "Opened official page";
-            return (true, $"Opened official website for {item.Name}.");
+            var targetFolder = entry.IsPortable
+                ? Path.Combine(string.IsNullOrWhiteSpace(Settings.DefaultPortableRoot) ? @"C:\Tools" : Settings.DefaultPortableRoot,
+                    string.IsNullOrWhiteSpace(entry.DefaultFolderName) ? CatalogService.SanitizeFolderName(entry.Name) : entry.DefaultFolderName)
+                : string.Empty;
+
+            var useDirect = !entry.IsSystemService && entry.IsPortable && !string.IsNullOrWhiteSpace(entry.DirectDownloadUrl);
+            var req = new InstallRequest(
+                entry,
+                targetFolder,
+                AddToUserPath: !entry.IsSystemService && entry.IsPortable && Settings.AddPortableToUserPathByDefault,
+                UsePortableDirectDownload: useDirect,
+                CreateStartMenuShortcut: !entry.IsSystemService && entry.IsPortable && Settings.CreateStartMenuShortcutsForTools,
+                CreateDesktopShortcut: !entry.IsSystemService && Settings.CreateDesktopShortcutsForApps);
+
+            item.StatusMessage = entry.IsSystemService
+                ? "Installing system service..."
+                : entry.IsPortable
+                    ? $"Deploying to {targetFolder}..."
+                    : "Installing...";
+
+            var (ok, msg) = await _installerService.InstallAndPrepareAppAsync(req, l => Log("INFO", item.Name, l));
+            if (ok)
+            {
+                item.IsInstalled = true;
+                item.IsSelected = false;
+                item.StatusMessage = "Installed";
+                if (entry.IsPortable && !string.IsNullOrWhiteSpace(targetFolder))
+                    item.CurrentOrTargetLocation = targetFolder;
+                return (true, $"{msg}\n\n(Not added to Monitored Applications.)");
+            }
+
+            item.StatusMessage = "Failed";
+            return (false, msg);
         }
         finally
         {

@@ -173,7 +173,7 @@ public sealed class AppInstallerService
                     {
                         onLog?.Invoke($"Native feature command returned {sysRes.ExitCode}; falling back to winget ({app.WingetId})...");
                         var wRes = await _wingetService.InstallPackageAsync(app.WingetId, customLocation: null, onLog, ct);
-                        if (wRes.ExitCode == 0)
+                        if (wRes.ExitCode is 0 or 3010 or WingetService.ExitCodeNoApplicableUpdate)
                             return (true, $"{app.Name} installed via winget ({app.WingetId}).");
                     }
 
@@ -184,7 +184,7 @@ public sealed class AppInstallerService
                 {
                     onLog?.Invoke($"Installing system runtime {app.Name} machine-wide via winget ({app.WingetId})...");
                     var res = await _wingetService.InstallPackageAsync(app.WingetId, customLocation: null, onLog, ct);
-                    if (res.ExitCode == 0)
+                    if (res.ExitCode is 0 or 3010 or WingetService.ExitCodeNoApplicableUpdate)
                         return (true, $"{app.Name} installed system-wide successfully.");
                     return (false, $"System runtime installation failed for {app.Name}.\n\n{DiagnosticLogger.FormatProcessFailure("winget", $"install --id \"{app.WingetId}\" -e", res)}");
                 }
@@ -207,7 +207,7 @@ public sealed class AppInstallerService
             {
                 var customLoc = app.IsPortable ? request.TargetFolder : null;
                 var res = await _wingetService.InstallPackageAsync(app.WingetId, customLoc, onLog, ct);
-                if (res.ExitCode == 0)
+                if (res.ExitCode is 0 or 3010 or WingetService.ExitCodeNoApplicableUpdate)
                 {
                     if (app.IsPortable && !string.IsNullOrWhiteSpace(request.TargetFolder) && Directory.Exists(request.TargetFolder))
                     {

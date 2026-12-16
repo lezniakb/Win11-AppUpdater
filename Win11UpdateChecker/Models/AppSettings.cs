@@ -27,9 +27,12 @@ public sealed class AppSettings
     public string ExclusionsFolderPath { get; set; } = @"C:\Tools\Exclusions";
     public List<string> ExtraExcludedFolders { get; set; } = new();
 
-    // Recommended configuration (fresh Windows 11 setup profile)
+    // Recommended configuration & Install Me permanent exclusions/customizations
     public List<string> RecommendedAppIds { get; set; } = new();
     public List<CatalogApp> CustomRecommendedApps { get; set; } = new();
+    public List<string> RemovedRecommendedIds { get; set; } = new();
+    public List<string> RemovedInstallMeIds { get; set; } = new();
+    public List<InstallMeItem> CustomInstallMeApps { get; set; } = new();
 
     // System Restore Point safety policy
     public bool AskRestorePointBeforeDriverUpdates { get; set; } = true;

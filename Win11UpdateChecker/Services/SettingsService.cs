@@ -43,6 +43,9 @@ public sealed class SettingsService
                     loaded.ExtraExcludedFolders ??= new List<string>();
                     loaded.RecommendedAppIds ??= new List<string>();
                     loaded.CustomRecommendedApps ??= new List<CatalogApp>();
+                    loaded.RemovedRecommendedIds ??= new List<string>();
+                    loaded.RemovedInstallMeIds ??= new List<string>();
+                    loaded.CustomInstallMeApps ??= new List<InstallMeItem>();
                     if (string.IsNullOrWhiteSpace(loaded.DefaultPortableRoot))
                         loaded.DefaultPortableRoot = @"C:\Tools";
                     if (string.IsNullOrWhiteSpace(loaded.ExclusionsFolderPath))
