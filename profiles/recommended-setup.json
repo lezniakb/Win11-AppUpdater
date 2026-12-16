@@ -1127,5 +1127,32 @@
     "IsSystemCritical": false,
     "DefaultFolderName": "VLC",
     "PreferredMethod": 0
+  },
+  {
+    "Id": "im-sdio",
+    "Name": "Snappy Driver Installer Origin (SDIO)",
+    "Category": "Monitoring & Hardware",
+    "Description": "Open-source portable Windows driver installer & offline driver-pack manager (C:\\Tools\\SDIO).",
+    "WingetId": "GlennDelahoy.SnappyDriverInstallerOrigin",
+    "RegistryMatchName": "Snappy Driver Installer Origin",
+    "HomepageUrl": "https://www.glenn.delahoy.com/snappy-driver-installer-origin/",
+    "IsPortable": true,
+    "IsSystemCritical": false,
+    "DefaultFolderName": "SDIO",
+    "PreferredMethod": 0
+  },
+  {
+    "Id": "im-opendriverupdater",
+    "Name": "OpenDriverUpdater",
+    "Category": "Monitoring & Hardware",
+    "Description": "Open-source, ad-free Windows driver updater using Microsoft Update Catalog & vendor feeds with SHA-256 verification (C:\\Tools\\OpenDriverUpdater).",
+    "GithubRepo": "OpenDriverUpdater/OpenDriverUpdater",
+    "ExecutableName": "OpenDriverUpdater.exe",
+    "RegistryMatchName": "OpenDriverUpdater",
+    "HomepageUrl": "https://github.com/OpenDriverUpdater/OpenDriverUpdater",
+    "IsPortable": true,
+    "IsSystemCritical": false,
+    "DefaultFolderName": "OpenDriverUpdater",
+    "PreferredMethod": 2
   }
 ]
