@@ -17,7 +17,7 @@ public sealed class AppDiscoveryService
             Id = "wsl",
             Name = "Windows Subsystem for Linux (WSL)",
             Category = "Virtualization & AI",
-            Description = "Linux environment directly on Windows 11.",
+            Description = "Windows 11 Linux subsystem feature & service (installed via wsl --install, updated via wsl --update).",
             WingetId = "Microsoft.WSL",
             GithubRepo = "microsoft/WSL",
             ExecutableName = "wsl.exe",
@@ -25,6 +25,9 @@ public sealed class AppDiscoveryService
             HomepageUrl = "https://learn.microsoft.com/windows/wsl/",
             DefaultFolderName = "WSL",
             IsSystemCritical = true,
+            IsSystemService = true,
+            SystemInstallCommand = "wsl.exe",
+            SystemInstallArgs = "--install --no-distribution",
             UpdateMethod = AppUpdateMethod.DirectCommand,
             SelfUpdateCommand = "wsl.exe",
             SelfUpdateArgs = "--update"
@@ -145,7 +148,8 @@ public sealed class AppDiscoveryService
     {
         new AppEntry { Id = "hwinfo64", Name = "HWiNFO64", Category = "System Monitoring", Description = "Comprehensive hardware analysis, monitoring and reporting.", WingetId = "REALiX.HWiNFO", ExecutableName = "HWiNFO64.exe", RegistryMatchName = "HWiNFO", HomepageUrl = "https://www.hwinfo.com/", DefaultFolderName = "HWiNFO64" },
         new AppEntry { Id = "openvpn", Name = "OpenVPN", Category = "Cybersecurity", Description = "Open-source VPN client and tunnel daemon.", WingetId = "OpenVPNTechnologies.OpenVPN", GithubRepo = "OpenVPN/openvpn", ExecutableName = "openvpn.exe", VersionArguments = "--version", RegistryMatchName = "OpenVPN", HomepageUrl = "https://openvpn.net/community-downloads/", DefaultFolderName = "OpenVPN", IsSystemCritical = true },
-        new AppEntry { Id = "nodejs", Name = "Node.js", Category = "Virtualization & AI", Description = "JavaScript runtime built on Chrome's V8 engine.", WingetId = "OpenJS.NodeJS.LTS", OfficialVersionUrl = "https://nodejs.org/dist/index.json", ExecutableName = "node.exe", VersionArguments = "--version", RegistryMatchName = "Node.js", HomepageUrl = "https://nodejs.org/", DefaultFolderName = "nodejs" },
+        new AppEntry { Id = "openssh", Name = "OpenSSH (Windows SSH Service)", Category = "Cybersecurity", Description = "Native Windows OpenSSH client/server capability & Win32-OpenSSH service.", WingetId = "Microsoft.OpenSSH.Preview", GithubRepo = "PowerShell/Win32-OpenSSH", ExecutableName = "ssh.exe", VersionArguments = "-V", RegistryMatchName = "OpenSSH", HomepageUrl = "https://learn.microsoft.com/windows-server/administration/openssh/openssh_overview", DefaultFolderName = "OpenSSH", IsSystemCritical = true, IsSystemService = true, SystemInstallCommand = "dism.exe", SystemInstallArgs = "/online /Add-Capability /CapabilityName:OpenSSH.Client~~~~0.0.1.0" },
+        new AppEntry { Id = "nodejs", Name = "Node.js", Category = "Virtualization & AI", Description = "JavaScript runtime built on Chrome's V8 engine (system-wide runtime).", WingetId = "OpenJS.NodeJS.LTS", OfficialVersionUrl = "https://nodejs.org/dist/index.json", ExecutableName = "node.exe", VersionArguments = "--version", RegistryMatchName = "Node.js", HomepageUrl = "https://nodejs.org/", DefaultFolderName = "nodejs", IsSystemService = true },
         new AppEntry { Id = "cpuz", Name = "CPU-Z", Category = "CPU Monitoring", Description = "System profiling and CPU/memory information utility.", WingetId = "CPUID.CPU-Z", ExecutableName = "cpuz.exe", RegistryMatchName = "CPUID CPU-Z", HomepageUrl = "https://www.cpuid.com/softwares/cpu-z.html", DefaultFolderName = "CPU-Z" },
         new AppEntry { Id = "hwmonitor", Name = "CPUID HWMonitor", Category = "System Monitoring", Description = "Hardware health, voltage, temperature and fan monitor.", WingetId = "CPUID.HWMonitor", ExecutableName = "HWMonitor.exe", RegistryMatchName = "CPUID HWMonitor", HomepageUrl = "https://www.cpuid.com/softwares/hwmonitor.html", DefaultFolderName = "HWMonitor" },
         new AppEntry { Id = "crystaldiskinfo", Name = "CrystalDiskInfo", Category = "System Monitoring", Description = "SSD/HDD S.M.A.R.T. health and temperature monitor.", WingetId = "CrystalDewWorld.CrystalDiskInfo", ExecutableName = "DiskInfo64.exe", RegistryMatchName = "CrystalDiskInfo", HomepageUrl = "https://crystalmark.info/", DefaultFolderName = "CrystalDiskInfo" },
@@ -304,12 +308,13 @@ public sealed class AppDiscoveryService
             {
                 app.InstallPath ??= Path.GetDirectoryName(exePath);
 
-                // For CLI tools like WSL, ffmpeg, yt-dlp, ollama, OpenVPN, Node.js, Python, CLI version output is authoritative
+                // For CLI tools & system runtimes, CLI version output is authoritative
                 bool preferCliVersion = app.IsPortable ||
                                         string.IsNullOrWhiteSpace(app.InstalledVersion) ||
-                                        app.Id is "wsl" or "ollama" or "ffmpeg" or "yt-dlp" or "openvpn" or "nodejs" ||
+                                        app.Id is "wsl" or "ollama" or "ffmpeg" or "yt-dlp" or "openvpn" or "openssh" or "nodejs" ||
                                         app.ExecutableName.Equals("node.exe", StringComparison.OrdinalIgnoreCase) ||
                                         app.ExecutableName.Equals("openvpn.exe", StringComparison.OrdinalIgnoreCase) ||
+                                        app.ExecutableName.Equals("ssh.exe", StringComparison.OrdinalIgnoreCase) ||
                                         app.ExecutableName.Equals("python.exe", StringComparison.OrdinalIgnoreCase);
 
                 if (preferCliVersion && !string.IsNullOrWhiteSpace(app.VersionArguments))
@@ -661,6 +666,13 @@ public sealed class AppDiscoveryService
         {
             var m = Regex.Match(combined, @"OpenVPN\s+([0-9]+(?:\.[0-9]+)+(?:[_-](?:rc|beta|alpha)\d*)?)", RegexOptions.IgnoreCase);
             if (m.Success) return m.Groups[1].Value;
+        }
+        else if (app.Id == "openssh" || app.ExecutableName?.Equals("ssh.exe", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            // Example: "OpenSSH_for_Windows_9.5p1, LibreSSL 3.8.2" -> "9.5.1"
+            var m = Regex.Match(combined, @"OpenSSH(?:_for_Windows)?[_-]([0-9]+\.[0-9]+)(?:p([0-9]+))?", RegexOptions.IgnoreCase);
+            if (m.Success)
+                return string.IsNullOrEmpty(m.Groups[2].Value) ? m.Groups[1].Value : $"{m.Groups[1].Value}.{m.Groups[2].Value}";
         }
         else if (app.Id == "nodejs" || app.ExecutableName?.Equals("node.exe", StringComparison.OrdinalIgnoreCase) == true)
         {

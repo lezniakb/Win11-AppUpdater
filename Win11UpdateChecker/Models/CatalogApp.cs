@@ -23,6 +23,9 @@ public sealed class CatalogApp : ObservableObject
     public string? RepositoryUrl { get; set; }
     public bool IsPortable { get; set; }
     public bool IsSystemCritical { get; set; }
+    public bool IsSystemService { get; set; }
+    public string? SystemInstallCommand { get; set; }
+    public string? SystemInstallArgs { get; set; }
     public string DefaultFolderName { get; set; } = string.Empty;
     public AppUpdateMethod PreferredMethod { get; set; } = AppUpdateMethod.Winget;
     public string SourceBadge { get; set; } = "Curated";

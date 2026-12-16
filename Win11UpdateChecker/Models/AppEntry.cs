@@ -46,6 +46,7 @@ public sealed class AppEntry : ObservableObject
     private string _defaultFolderName = string.Empty;
     private bool _isPortable;
     private bool _isSystemCritical;
+    private bool _isSystemService;
     private bool _isCustom;
     private bool _isSelected;
     private bool _isBusy;
@@ -74,11 +75,14 @@ public sealed class AppEntry : ObservableObject
     public string DefaultFolderName { get => _defaultFolderName; set => SetProperty(ref _defaultFolderName, value); }
     public bool IsPortable { get => _isPortable; set => SetProperty(ref _isPortable, value); }
     public bool IsSystemCritical { get => _isSystemCritical; set => SetProperty(ref _isSystemCritical, value); }
+    public bool IsSystemService { get => _isSystemService; set => SetProperty(ref _isSystemService, value); }
     public bool IsCustom { get => _isCustom; set => SetProperty(ref _isCustom, value); }
     public bool IsExcluded { get => _isExcluded; set => SetProperty(ref _isExcluded, value); }
     public AppUpdateMethod UpdateMethod { get => _updateMethod; set => SetProperty(ref _updateMethod, value); }
     public string? SelfUpdateCommand { get => _selfUpdateCommand; set => SetProperty(ref _selfUpdateCommand, value); }
     public string? SelfUpdateArgs { get => _selfUpdateArgs; set => SetProperty(ref _selfUpdateArgs, value); }
+    public string? SystemInstallCommand { get; set; }
+    public string? SystemInstallArgs { get; set; }
 
     [JsonIgnore]
     public string? InstalledVersion

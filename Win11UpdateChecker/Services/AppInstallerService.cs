@@ -12,7 +12,8 @@ public sealed record InstallRequest(
     AppEntry App,
     string TargetFolder,
     bool AddToUserPath,
-    bool UsePortableDirectDownload);
+    bool UsePortableDirectDownload,
+    bool CreateStartMenuShortcut = true);
 
 public sealed class AppInstallerService
 {
@@ -78,7 +79,13 @@ public sealed class AppInstallerService
                 var folder = !string.IsNullOrWhiteSpace(app.InstallPath)
                     ? NormalizePortableRootFolder(app, app.InstallPath)
                     : Path.Combine(settings.DefaultPortableRoot, string.IsNullOrWhiteSpace(app.DefaultFolderName) ? CatalogService.SanitizeFolderName(app.Name) : app.DefaultFolderName);
-                return await DownloadAndDeployGitHubAssetAsync(app, folder, addToPath: app.IsPortable && settings.AutoEnsurePortableInPathOnUpdate, onLog, ct);
+                return await DownloadAndDeployGitHubAssetAsync(
+                    app,
+                    folder,
+                    addToPath: app.IsPortable && settings.AutoEnsurePortableInPathOnUpdate,
+                    createStartMenuShortcut: app.IsPortable && settings.CreateStartMenuShortcutsForTools,
+                    onLog,
+                    ct);
             }
 
             // 4. Winget upgrade (with automatic fallback to `winget install` when winget says 0x8A150014 No installed package found!)
@@ -144,13 +151,50 @@ public sealed class AppInstallerService
         app.IsBusy = true;
         try
         {
-            if (request.UsePortableDirectDownload && !string.IsNullOrWhiteSpace(app.DirectDownloadUrl))
+            // Case 0: Windows System Service / Feature / System Runtime (WSL, OpenSSH, Node.js, OpenSSL)
+            // NEVER install into C:\Tools — install natively as a Windows feature or machine-wide runtime!
+            if (app.IsSystemService)
             {
-                return await DownloadAndDeployGitHubAssetAsync(app, request.TargetFolder, request.AddToUserPath, onLog, ct);
+                if (!string.IsNullOrWhiteSpace(app.SystemInstallCommand))
+                {
+                    var cmdArgs = app.SystemInstallArgs ?? string.Empty;
+                    onLog?.Invoke($"Installing Windows system feature/service for {app.Name}: {app.SystemInstallCommand} {cmdArgs}");
+                    var sysRes = await ProcessRunner.RunAsync(app.SystemInstallCommand, cmdArgs, timeoutMs: 600_000, onOutputLine: onLog, cancellationToken: ct);
+                    if (sysRes.ExitCode is 0 or 3010)
+                    {
+                        var rebootNote = sysRes.ExitCode == 3010 ? " A Windows restart may be required to complete activation." : string.Empty;
+                        return (true, $"{app.Name} installed as a native Windows system service/feature.{rebootNote}");
+                    }
+
+                    // For OpenSSH, if DISM capability fails, fall back to Win32-OpenSSH via winget
+                    if (!string.IsNullOrWhiteSpace(app.WingetId) && _wingetService.IsAvailable)
+                    {
+                        onLog?.Invoke($"Native feature command returned {sysRes.ExitCode}; falling back to winget ({app.WingetId})...");
+                        var wRes = await _wingetService.InstallPackageAsync(app.WingetId, customLocation: null, onLog, ct);
+                        if (wRes.ExitCode == 0)
+                            return (true, $"{app.Name} installed via winget ({app.WingetId}).");
+                    }
+
+                    return (false, $"System service installation failed for {app.Name}.\n\n{DiagnosticLogger.FormatProcessFailure(app.SystemInstallCommand, cmdArgs, sysRes)}");
+                }
+
+                if (!string.IsNullOrWhiteSpace(app.WingetId) && _wingetService.IsAvailable)
+                {
+                    onLog?.Invoke($"Installing system runtime {app.Name} machine-wide via winget ({app.WingetId})...");
+                    var res = await _wingetService.InstallPackageAsync(app.WingetId, customLocation: null, onLog, ct);
+                    if (res.ExitCode == 0)
+                        return (true, $"{app.Name} installed system-wide successfully.");
+                    return (false, $"System runtime installation failed for {app.Name}.\n\n{DiagnosticLogger.FormatProcessFailure("winget", $"install --id \"{app.WingetId}\" -e", res)}");
+                }
             }
 
-            // Prepare dedicated folder first if requested
-            if (!string.IsNullOrWhiteSpace(request.TargetFolder))
+            if (request.UsePortableDirectDownload && !string.IsNullOrWhiteSpace(app.DirectDownloadUrl))
+            {
+                return await DownloadAndDeployGitHubAssetAsync(app, request.TargetFolder, request.AddToUserPath, request.CreateStartMenuShortcut, onLog, ct);
+            }
+
+            // Prepare dedicated folder first ONLY for portable/custom-folder installs
+            if (app.IsPortable && !string.IsNullOrWhiteSpace(request.TargetFolder))
             {
                 Directory.CreateDirectory(request.TargetFolder);
                 onLog?.Invoke($"Prepared dedicated directory: {request.TargetFolder}");
@@ -163,12 +207,15 @@ public sealed class AppInstallerService
                 var res = await _wingetService.InstallPackageAsync(app.WingetId, customLoc, onLog, ct);
                 if (res.ExitCode == 0)
                 {
-                    if (request.AddToUserPath && !string.IsNullOrWhiteSpace(request.TargetFolder) && Directory.Exists(request.TargetFolder))
+                    if (app.IsPortable && !string.IsNullOrWhiteSpace(request.TargetFolder) && Directory.Exists(request.TargetFolder))
                     {
                         var pathToAdd = Directory.Exists(Path.Combine(request.TargetFolder, "bin"))
                             ? Path.Combine(request.TargetFolder, "bin")
                             : request.TargetFolder;
-                        AddDirectoryToUserPath(pathToAdd, onLog);
+                        if (request.AddToUserPath)
+                            AddDirectoryToUserPath(pathToAdd, onLog, prepend: true);
+                        if (request.CreateStartMenuShortcut)
+                            TryCreateStartMenuShortcut(app, request.TargetFolder, onLog);
                     }
                     return (true, $"{app.Name} installed successfully.");
                 }
@@ -177,7 +224,7 @@ public sealed class AppInstallerService
                 if (!string.IsNullOrWhiteSpace(app.DirectDownloadUrl))
                 {
                     onLog?.Invoke("winget install returned non-zero; trying direct GitHub release download...");
-                    return await DownloadAndDeployGitHubAssetAsync(app, request.TargetFolder, request.AddToUserPath, onLog, ct);
+                    return await DownloadAndDeployGitHubAssetAsync(app, request.TargetFolder, request.AddToUserPath, request.CreateStartMenuShortcut, onLog, ct);
                 }
 
                 return (false, $"winget install failed for {app.Name} ({app.WingetId}).\n\n{DiagnosticLogger.FormatProcessFailure("winget", $"install --id \"{app.WingetId}\" -e", res)}");
@@ -185,7 +232,7 @@ public sealed class AppInstallerService
 
             if (!string.IsNullOrWhiteSpace(app.DirectDownloadUrl))
             {
-                return await DownloadAndDeployGitHubAssetAsync(app, request.TargetFolder, request.AddToUserPath, onLog, ct);
+                return await DownloadAndDeployGitHubAssetAsync(app, request.TargetFolder, request.AddToUserPath, request.CreateStartMenuShortcut, onLog, ct);
             }
 
             if (!string.IsNullOrWhiteSpace(app.HomepageUrl))
@@ -206,6 +253,7 @@ public sealed class AppInstallerService
         AppEntry app,
         string targetFolder,
         bool addToPath,
+        bool createStartMenuShortcut,
         Action<string>? onLog,
         CancellationToken ct)
     {
@@ -301,6 +349,11 @@ public sealed class AppInstallerService
                 AddDirectoryToUserPath(pathEntry, onLog, prepend: true);
             }
 
+            if (createStartMenuShortcut)
+            {
+                TryCreateStartMenuShortcut(app, targetFolder, onLog);
+            }
+
             app.InstallPath = pathEntry;
             onLog?.Invoke($"{app.Name} deployed to {targetFolder}.");
             return (true, $"{app.Name} installed/updated successfully in {targetFolder}.");
@@ -351,6 +404,83 @@ public sealed class AppInstallerService
         {
             CopyDirectoryRecursive(sub, Path.Combine(destDir, Path.GetFileName(sub)));
         }
+    }
+
+    /// <summary>
+    /// Creates a searchable Windows Start Menu Programs shortcut (.lnk) for an app installed in C:\Tools (or portable folder)
+    /// using built-in WScript.Shell COM (zero NuGet dependencies).
+    /// </summary>
+    public static void TryCreateStartMenuShortcut(AppEntry app, string installFolder, Action<string>? onLog = null)
+    {
+        if (string.IsNullOrWhiteSpace(installFolder) || !Directory.Exists(installFolder))
+            return;
+
+        object? shellObj = null;
+        try
+        {
+            var exePath = FindPrimaryExecutableForShortcut(app, installFolder);
+            if (string.IsNullOrWhiteSpace(exePath) || !File.Exists(exePath))
+            {
+                DiagnosticLogger.Debug("StartMenu", $"No executable found inside '{installFolder}' for Start Menu shortcut.");
+                return;
+            }
+
+            var programsDir = Environment.GetFolderPath(Environment.SpecialFolder.Programs);
+            Directory.CreateDirectory(programsDir);
+
+            var safeName = CatalogService.SanitizeFolderName(app.Name);
+            var shortcutPath = Path.Combine(programsDir, $"{safeName}.lnk");
+
+            var shellType = Type.GetTypeFromProgID("WScript.Shell");
+            if (shellType is null) return;
+            shellObj = Activator.CreateInstance(shellType);
+            if (shellObj is null) return;
+
+            var shortcut = ComHelper.Invoke(shellObj, "CreateShortcut", shortcutPath);
+            if (shortcut is null) return;
+
+            ComHelper.SetProp(shortcut, "TargetPath", exePath);
+            ComHelper.SetProp(shortcut, "WorkingDirectory", Path.GetDirectoryName(exePath) ?? installFolder);
+            ComHelper.SetProp(shortcut, "Description", string.IsNullOrWhiteSpace(app.Description) ? app.Name : app.Description);
+            ComHelper.SetProp(shortcut, "IconLocation", $"{exePath},0");
+            ComHelper.Invoke(shortcut, "Save");
+
+            onLog?.Invoke($"Added Start Menu shortcut: '{shortcutPath}' → '{exePath}' (searchable via Windows Start).");
+        }
+        catch (Exception ex)
+        {
+            DiagnosticLogger.Warn("StartMenu", $"Could not create Start Menu shortcut for {app.Name}: {DiagnosticLogger.FormatException(ex)}");
+        }
+        finally
+        {
+            if (shellObj is not null && Marshal.IsComObject(shellObj))
+                Marshal.ReleaseComObject(shellObj);
+        }
+    }
+
+    private static string? FindPrimaryExecutableForShortcut(AppEntry app, string folder)
+    {
+        if (!string.IsNullOrWhiteSpace(app.ExecutableName))
+        {
+            var p1 = Path.Combine(folder, app.ExecutableName);
+            if (File.Exists(p1)) return p1;
+            var p2 = Path.Combine(folder, "bin", app.ExecutableName);
+            if (File.Exists(p2)) return p2;
+        }
+
+        var candidates = Directory.GetFiles(folder, "*.exe", SearchOption.TopDirectoryOnly)
+            .Concat(Directory.Exists(Path.Combine(folder, "bin"))
+                ? Directory.GetFiles(Path.Combine(folder, "bin"), "*.exe", SearchOption.TopDirectoryOnly)
+                : Array.Empty<string>())
+            .Where(f => !Path.GetFileName(f).StartsWith("unins", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        if (candidates.Count == 0) return null;
+
+        var folderName = Path.GetFileName(folder.TrimEnd('\\'));
+        return candidates.FirstOrDefault(c => Path.GetFileNameWithoutExtension(c).Equals(folderName, StringComparison.OrdinalIgnoreCase))
+               ?? candidates.FirstOrDefault(c => Path.GetFileNameWithoutExtension(c).Equals(CatalogService.SanitizeFolderName(app.Name), StringComparison.OrdinalIgnoreCase))
+               ?? candidates.First();
     }
 
     public static bool IsDirectoryInUserPath(string? directory)

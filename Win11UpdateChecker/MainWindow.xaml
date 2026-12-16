@@ -255,9 +255,9 @@
 
                     <DataGrid Grid.Row="3" ItemsSource="{Binding ActionableAppsView}">
                         <DataGrid.Columns>
-                            <DataGridTextColumn Header="Application" Binding="{Binding Name}" Width="1.6*" />
+                            <DataGridTextColumn Header="Application" Binding="{Binding Name}" SortDirection="Ascending" Width="1.6*" />
                             <DataGridTextColumn Header="Category" Binding="{Binding Category}" Width="1.1*" />
-                            <DataGridTemplateColumn Header="Status" Width="135">
+                            <DataGridTemplateColumn Header="Status" SortMemberPath="StatusLabel" Width="135">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <Border Background="{Binding Status, Converter={StaticResource AppStatusBg}}" CornerRadius="5" Padding="8,3" HorizontalAlignment="Left">
@@ -324,7 +324,7 @@
 
                     <DataGrid Grid.Row="2" ItemsSource="{Binding AppsView}">
                         <DataGrid.Columns>
-                            <DataGridTemplateColumn Header="Application" Width="1.5*">
+                            <DataGridTemplateColumn Header="Application" SortMemberPath="Name" SortDirection="Ascending" Width="1.5*">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <StackPanel VerticalAlignment="Center">
@@ -334,7 +334,7 @@
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTemplateColumn Header="Status" Width="135">
+                            <DataGridTemplateColumn Header="Status" SortMemberPath="StatusLabel" Width="135">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <Border Background="{Binding Status, Converter={StaticResource AppStatusBg}}" CornerRadius="5" Padding="8,3" HorizontalAlignment="Left" ToolTip="{Binding StatusDetail}">
@@ -431,7 +431,7 @@
 
                     <DataGrid Grid.Row="3" ItemsSource="{Binding DriversView}">
                         <DataGrid.Columns>
-                            <DataGridTemplateColumn Header="Device" Width="2*">
+                            <DataGridTemplateColumn Header="Device" SortMemberPath="DeviceName" Width="2*">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <StackPanel VerticalAlignment="Center" ToolTip="{Binding Notes}">
@@ -446,7 +446,7 @@
                             <DataGridTextColumn Header="Driver Date" Binding="{Binding DriverDate}" Width="95" />
                             <DataGridTextColumn Header="Proposed" Binding="{Binding DisplayProposedVersion}" Width="120" />
                             <DataGridTextColumn Header="Source" Binding="{Binding UpdateSource}" Width="145" />
-                            <DataGridTemplateColumn Header="Status" Width="130">
+                            <DataGridTemplateColumn Header="Status" SortMemberPath="StatusLabel" Width="130">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <Border Background="{Binding Status, Converter={StaticResource DriverStatusBg}}" CornerRadius="5" Padding="8,3" HorizontalAlignment="Left">
@@ -602,6 +602,7 @@
                                 </TextBlock>
                             </StackPanel>
                             <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                <Button Content="↻ Refresh Detection" Style="{StaticResource CompactButtonStyle}" Margin="0,0,6,0" Command="{Binding RefreshRecommendedCommand}" />
                                 <Button Content="Select All Missing" Style="{StaticResource CompactButtonStyle}" Margin="0,0,6,0" Command="{Binding SelectAllMissingRecommendedCommand}" />
                                 <Button Content="Select All" Style="{StaticResource CompactButtonStyle}" Margin="0,0,6,0" Command="{Binding SelectAllRecommendedCommand}" />
                                 <Button Content="Deselect All" Style="{StaticResource CompactButtonStyle}" Margin="0,0,6,0" Command="{Binding DeselectAllRecommendedCommand}" />
@@ -610,10 +611,10 @@
                         </Grid>
                     </Border>
 
-                    <DataGrid Grid.Row="2" ItemsSource="{Binding RecommendedApps}" IsReadOnly="False">
+                    <DataGrid Grid.Row="2" ItemsSource="{Binding RecommendedView}" IsReadOnly="False">
                         <DataGrid.Columns>
                             <DataGridCheckBoxColumn Header="Install" Binding="{Binding IsSelected, UpdateSourceTrigger=PropertyChanged}" Width="60" />
-                            <DataGridTemplateColumn Header="Application" Width="1.5*" IsReadOnly="True">
+                            <DataGridTemplateColumn Header="Application" SortMemberPath="Name" SortDirection="Ascending" Width="1.5*" IsReadOnly="True">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <StackPanel VerticalAlignment="Center">
@@ -835,7 +836,8 @@
                                         <Button Grid.Column="1" Content="Browse..." Style="{StaticResource SecondaryButtonStyle}" Command="{Binding BrowsePortableRootCommand}" />
                                     </Grid>
                                     <CheckBox Content="Automatically add newly installed portable CLI tools (ffmpeg, yt-dlp, etc.) to User PATH" IsChecked="{Binding AddPortableToUserPathByDefault}" Margin="0,0,0,8" />
-                                    <CheckBox Content="Automatically ensure &amp; prioritize updated portable tools in User PATH so terminals always use the latest version" IsChecked="{Binding AutoEnsurePortableInPathOnUpdate}" Margin="0,0,0,12" />
+                                    <CheckBox Content="Automatically ensure &amp; prioritize updated portable tools in User PATH so terminals always use the latest version" IsChecked="{Binding AutoEnsurePortableInPathOnUpdate}" Margin="0,0,0,8" />
+                                    <CheckBox Content="Automatically create Windows Start Menu Programs shortcuts for apps installed in C:\Tools (searchable in Start)" IsChecked="{Binding CreateStartMenuShortcutsForTools}" Margin="0,0,0,12" />
 
                                     <TextBlock Text="Folders Scanned for Existing Portable Tools" FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6" />
                                     <ItemsControl ItemsSource="{Binding ScanFolders}" Margin="0,0,0,8">

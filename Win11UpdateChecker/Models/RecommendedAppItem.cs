@@ -24,6 +24,9 @@ public sealed class RecommendedAppItem : ObservableObject
     public string? HomepageUrl { get; set; }
     public bool IsPortable { get; set; }
     public bool IsSystemCritical { get; set; }
+    public bool IsSystemService { get; set; }
+    public string? SystemInstallCommand { get; set; }
+    public string? SystemInstallArgs { get; set; }
     public string DefaultFolderName { get; set; } = string.Empty;
     public AppUpdateMethod UpdateMethod { get; set; } = AppUpdateMethod.Winget;
 
@@ -49,11 +52,13 @@ public sealed class RecommendedAppItem : ObservableObject
 
     public string StatusBadge => IsInstalled ? "Installed" : "Missing";
     public string ActionButtonText => IsInstalled ? "Reinstall" : "Install";
-    public string SourceSummary => IsPortable && !string.IsNullOrWhiteSpace(GithubRepo)
-        ? $"Portable ({GithubRepo})"
-        : !string.IsNullOrWhiteSpace(WingetId)
-            ? $"winget ({WingetId})"
-            : "Official";
+    public string SourceSummary => IsSystemService
+        ? (!string.IsNullOrWhiteSpace(SystemInstallCommand) ? $"Windows Service ({SystemInstallCommand})" : $"System Runtime ({WingetId})")
+        : IsPortable && !string.IsNullOrWhiteSpace(GithubRepo)
+            ? $"Portable ({GithubRepo})"
+            : !string.IsNullOrWhiteSpace(WingetId)
+                ? $"winget ({WingetId})"
+                : "Official";
 
     public AppEntry ToAppEntry() => new()
     {
@@ -70,11 +75,21 @@ public sealed class RecommendedAppItem : ObservableObject
         DefaultFolderName = string.IsNullOrWhiteSpace(DefaultFolderName) ? Name.Replace(" ", "") : DefaultFolderName,
         IsPortable = IsPortable,
         IsSystemCritical = IsSystemCritical,
+        IsSystemService = IsSystemService,
+        SystemInstallCommand = SystemInstallCommand,
+        SystemInstallArgs = SystemInstallArgs,
         UpdateMethod = UpdateMethod
     };
 
     public string GetDefaultTargetPath(string portableRoot)
     {
+        if (IsSystemService)
+            return !string.IsNullOrWhiteSpace(SystemInstallCommand)
+                ? "Windows System Feature / Service"
+                : "System Runtime (Program Files)";
+        if (!IsPortable && !string.IsNullOrWhiteSpace(WingetId))
+            return "Standard Windows Installer (winget)";
+
         var root = string.IsNullOrWhiteSpace(portableRoot) ? @"C:\Tools" : portableRoot;
         var sub = string.IsNullOrWhiteSpace(DefaultFolderName) ? Name.Replace(" ", "") : DefaultFolderName;
         return Path.Combine(root, sub);

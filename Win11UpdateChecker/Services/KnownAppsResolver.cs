@@ -14,7 +14,10 @@ public sealed record KnownAppSignature(
     string? Category = null,
     string[]? KnownFolders = null,
     bool IsPortable = false,
-    bool IsSystemCritical = false);
+    bool IsSystemCritical = false,
+    bool IsSystemService = false,
+    string? SystemInstallCommand = null,
+    string? SystemInstallArgs = null);
 
 /// <summary>
 /// Resolves update feeds (Winget IDs, GitHub repos, official version endpoints, and install folders)
@@ -25,9 +28,11 @@ public static class KnownAppsResolver
     private static readonly List<KnownAppSignature> Signatures = new()
     {
         // User explicitly mentioned + screenshot apps
+        new("wsl", "Microsoft.WSL", "microsoft/WSL", null, "wsl.exe", "--version", "https://learn.microsoft.com/windows/wsl/", "Virtualization & AI", new[] { @"C:\Windows\System32" }, IsSystemCritical: true, IsSystemService: true, SystemInstallCommand: "wsl.exe", SystemInstallArgs: "--install --no-distribution"),
+        new("openssh", "Microsoft.OpenSSH.Preview", "PowerShell/Win32-OpenSSH", null, "ssh.exe", "-V", "https://learn.microsoft.com/windows-server/administration/openssh/openssh_overview", "Cybersecurity", new[] { @"C:\Program Files\OpenSSH", @"C:\Windows\System32\OpenSSH" }, IsSystemCritical: true, IsSystemService: true, SystemInstallCommand: "dism.exe", SystemInstallArgs: "/online /Add-Capability /CapabilityName:OpenSSH.Client~~~~0.0.1.0"),
         new("openvpn", "OpenVPNTechnologies.OpenVPN", "OpenVPN/openvpn", null, "openvpn.exe", "--version", "https://openvpn.net/community-downloads/", "Cybersecurity", new[] { @"C:\Program Files\OpenVPN\bin", @"C:\Program Files\OpenVPN" }, IsSystemCritical: true),
-        new("node.js", "OpenJS.NodeJS.LTS", null, "https://nodejs.org/dist/index.json", "node.exe", "--version", "https://nodejs.org/", "Virtualization & AI", new[] { @"C:\Program Files\nodejs" }),
-        new("nodejs", "OpenJS.NodeJS.LTS", null, "https://nodejs.org/dist/index.json", "node.exe", "--version", "https://nodejs.org/", "Virtualization & AI", new[] { @"C:\Program Files\nodejs" }),
+        new("node.js", "OpenJS.NodeJS.LTS", null, "https://nodejs.org/dist/index.json", "node.exe", "--version", "https://nodejs.org/", "Virtualization & AI", new[] { @"C:\Program Files\nodejs" }, IsSystemService: true),
+        new("nodejs", "OpenJS.NodeJS.LTS", null, "https://nodejs.org/dist/index.json", "node.exe", "--version", "https://nodejs.org/", "Virtualization & AI", new[] { @"C:\Program Files\nodejs" }, IsSystemService: true),
         new("hwinfo", "REALiX.HWiNFO", null, null, "HWiNFO64.exe", null, "https://www.hwinfo.com/", "System Monitoring", new[] { @"C:\Program Files\HWiNFO64", @"C:\Program Files\HWiNFO" }),
         new("gimp", "GIMP.GIMP.3", null, null, "gimp-3.exe", "--version", "https://www.gimp.org/", "Video & Encoding", new[] { @"C:\Program Files\GIMP 3\bin", @"C:\Program Files\GIMP 2\bin" }),
         new("halloy", null, "squidowl/halloy", null, "halloy.exe", null, "https://halloy.chat/", "Utilities"),
@@ -38,8 +43,8 @@ public static class KnownAppsResolver
         new("notion", "Notion.Notion", null, null, "Notion.exe", null, "https://www.notion.so/", "Utilities"),
         new("npcap", null, null, null, null, null, "https://npcap.com/", "Cybersecurity", new[] { @"C:\Program Files\Npcap" }),
         new("obsidian", "Obsidian.Obsidian", "obsidianmd/obsidian-releases", null, "Obsidian.exe", null, "https://obsidian.md/", "Utilities"),
-        new("firedaemon openssl", "FireDaemon.OpenSSL", null, null, "openssl.exe", "version", "https://kb.firedaemon.com/support/solutions/articles/4000121705", "Cybersecurity", new[] { @"C:\Program Files\FireDaemon OpenSSL 4\bin", @"C:\Program Files\FireDaemon OpenSSL 3\bin" }),
-        new("openssl", "ShiningLight.OpenSSL.Light", null, null, "openssl.exe", "version", "https://slproweb.com/products/Win32OpenSSL.html", "Cybersecurity", new[] { @"C:\Program Files\OpenSSL-Win64\bin" }),
+        new("firedaemon openssl", "FireDaemon.OpenSSL", null, null, "openssl.exe", "version", "https://kb.firedaemon.com/support/solutions/articles/4000121705", "Cybersecurity", new[] { @"C:\Program Files\FireDaemon OpenSSL 4\bin", @"C:\Program Files\FireDaemon OpenSSL 3\bin" }, IsSystemService: true),
+        new("openssl", "ShiningLight.OpenSSL.Light", null, null, "openssl.exe", "version", "https://slproweb.com/products/Win32OpenSSL.html", "Cybersecurity", new[] { @"C:\Program Files\OpenSSL-Win64\bin" }, IsSystemService: true),
         new("ps remote play", "PlayStation.PSRemotePlay", null, null, "RemotePlay.exe", null, "https://remoteplay.dl.playstation.net/remoteplay/", "Gaming"),
         new("rss guard", "martinrotter.RSSGuard", "martinrotter/rssguard", null, "rssguard.exe", null, "https://github.com/martinrotter/rssguard", "Utilities"),
         new("wincdemu", null, "sysprogs/WinCDEmu", null, "vmnt.exe", null, "https://wincdemu.sysprogs.org/", "Utilities", new[] { @"C:\Program Files (x86)\WinCDEmu" }),
@@ -210,6 +215,16 @@ public static class KnownAppsResolver
         {
             app.HomepageUrl = sig.HomepageUrl;
             changed = true;
+        }
+        if (sig.IsSystemService)
+        {
+            app.IsSystemService = true;
+            app.IsPortable = false;
+            if (string.IsNullOrWhiteSpace(app.SystemInstallCommand) && !string.IsNullOrWhiteSpace(sig.SystemInstallCommand))
+            {
+                app.SystemInstallCommand = sig.SystemInstallCommand;
+                app.SystemInstallArgs = sig.SystemInstallArgs;
+            }
         }
         if (app.UpdateMethod == AppUpdateMethod.ManualDownload && !string.IsNullOrWhiteSpace(app.WingetId))
         {

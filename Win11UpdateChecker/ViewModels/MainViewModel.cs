@@ -78,6 +78,7 @@ public sealed class MainViewModel : ObservableObject
     public ICollectionView DriversView { get; }
     public ICollectionView CatalogView { get; }
     public ICollectionView ActionableAppsView { get; }
+    public ICollectionView RecommendedView { get; }
     public ICollectionView LogsView { get; }
 
     public string[] AllCategories => CatalogService.Categories;
@@ -95,9 +96,12 @@ public sealed class MainViewModel : ObservableObject
         get => _selectedTabIndex;
         set
         {
-            if (SetProperty(ref _selectedTabIndex, value) && value == 6 && SystemInfoSections.Count == 0)
+            if (SetProperty(ref _selectedTabIndex, value))
             {
-                _ = RefreshSystemInfoAsync();
+                if (value == 4 && _cachedRegistryApps.Count == 0)
+                    _ = SyncRecommendedStateAsync(forceFreshRegistry: true);
+                else if (value == 6 && SystemInfoSections.Count == 0)
+                    _ = RefreshSystemInfoAsync();
             }
         }
     }
@@ -234,6 +238,12 @@ public sealed class MainViewModel : ObservableObject
         set { Settings.AutoEnsurePortableInPathOnUpdate = value; OnPropertyChanged(); }
     }
 
+    public bool CreateStartMenuShortcutsForTools
+    {
+        get => Settings.CreateStartMenuShortcutsForTools;
+        set { Settings.CreateStartMenuShortcutsForTools = value; OnPropertyChanged(); }
+    }
+
     public string ExclusionsFolderPath
     {
         get => Settings.ExclusionsFolderPath;
@@ -340,6 +350,7 @@ public sealed class MainViewModel : ObservableObject
     public AsyncRelayCommand SearchWingetOnlineCommand { get; }
     public AsyncRelayCommand OpenDiscoveredAppsCommand { get; }
     public AsyncRelayCommand RefreshSystemInfoCommand { get; }
+    public AsyncRelayCommand RefreshRecommendedCommand { get; }
     public AsyncRelayCommand InstallSelectedRecommendedCommand { get; }
     public AsyncRelayCommand InstallSingleRecommendedCommand { get; }
 
@@ -420,17 +431,23 @@ public sealed class MainViewModel : ObservableObject
 
         AppsView = CollectionViewSource.GetDefaultView(MonitoredApps);
         AppsView.Filter = FilterApp;
+        AppsView.SortDescriptions.Add(new SortDescription(nameof(AppEntry.Name), ListSortDirection.Ascending));
 
         ActionableAppsView = new ListCollectionView(MonitoredApps)
         {
             Filter = obj => obj is AppEntry a && (a.Status == AppUpdateStatus.UpdateAvailable || a.Status == AppUpdateStatus.NotInstalled)
         };
+        ActionableAppsView.SortDescriptions.Add(new SortDescription(nameof(AppEntry.Name), ListSortDirection.Ascending));
 
         DriversView = CollectionViewSource.GetDefaultView(Drivers);
         DriversView.Filter = FilterDriver;
 
         CatalogView = CollectionViewSource.GetDefaultView(CatalogApps);
         CatalogView.Filter = FilterCatalog;
+        CatalogView.SortDescriptions.Add(new SortDescription(nameof(CatalogApp.Name), ListSortDirection.Ascending));
+
+        RecommendedView = CollectionViewSource.GetDefaultView(RecommendedApps);
+        RecommendedView.SortDescriptions.Add(new SortDescription(nameof(RecommendedAppItem.Name), ListSortDirection.Ascending));
 
         LogsView = CollectionViewSource.GetDefaultView(ActivityLogs);
         LogsView.Filter = FilterLog;
@@ -447,6 +464,7 @@ public sealed class MainViewModel : ObservableObject
         SearchWingetOnlineCommand = new AsyncRelayCommand(SearchWingetCatalogOnlineAsync);
         OpenDiscoveredAppsCommand = new AsyncRelayCommand(OpenDiscoveredAppsDialogAsync);
         RefreshSystemInfoCommand = new AsyncRelayCommand(RefreshSystemInfoAsync);
+        RefreshRecommendedCommand = new AsyncRelayCommand(async () => await SyncRecommendedStateAsync(forceFreshRegistry: true));
         InstallSelectedRecommendedCommand = new AsyncRelayCommand(InstallSelectedRecommendedAppsAsync);
         InstallSingleRecommendedCommand = new AsyncRelayCommand(async p => { if (p is RecommendedAppItem item) await InstallSingleRecommendedAsync(item); });
 
@@ -608,6 +626,9 @@ public sealed class MainViewModel : ObservableObject
                 HomepageUrl = a.HomepageUrl,
                 IsPortable = a.IsPortable,
                 IsSystemCritical = a.IsSystemCritical,
+                IsSystemService = a.IsSystemService,
+                SystemInstallCommand = a.SystemInstallCommand,
+                SystemInstallArgs = a.SystemInstallArgs,
                 DefaultFolderName = a.DefaultFolderName,
                 UpdateMethod = a.UpdateMethod,
                 IsInstalled = installed,
@@ -639,18 +660,34 @@ public sealed class MainViewModel : ObservableObject
         NotifyCountersChanged();
     }
 
-    private void SyncRecommendedState()
+    private async Task SyncRecommendedStateAsync(bool forceFreshRegistry = false)
     {
+        if (forceFreshRegistry || _cachedRegistryApps.Count == 0)
+            _cachedRegistryApps = await Task.Run(() => _discoveryService.ReadRegistryApps());
+
+        var excludedFolders = GetAllExcludedFolders();
+        var scanFolders = Settings.AdditionalScanFolders
+            .Append(Settings.DefaultPortableRoot)
+            .Where(s => !string.IsNullOrWhiteSpace(s))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var wingetInstalledMap = _cachedWingetInstalled
+            .GroupBy(w => w.Id, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+        // 1. Ensure every monitored app is also reflected in RecommendedApps
         foreach (var app in MonitoredApps)
         {
             var rec = RecommendedApps.FirstOrDefault(r =>
                 r.Id.Equals(app.Id, StringComparison.OrdinalIgnoreCase) ||
-                (!string.IsNullOrWhiteSpace(app.WingetId) && app.WingetId.Equals(r.WingetId, StringComparison.OrdinalIgnoreCase)));
+                (!string.IsNullOrWhiteSpace(app.WingetId) && !KnownAppsResolver.IsSyntheticWingetId(app.WingetId) &&
+                 app.WingetId.Equals(r.WingetId, StringComparison.OrdinalIgnoreCase)) ||
+                KnownAppsResolver.NormalizeAppName(app.Name).Equals(KnownAppsResolver.NormalizeAppName(r.Name), StringComparison.OrdinalIgnoreCase));
 
             bool installed = app.Status != AppUpdateStatus.NotInstalled && !string.IsNullOrWhiteSpace(app.InstalledVersion);
             if (rec is null)
             {
-                // Automatically include newly detected PC apps in Recommended Configuration
                 var item = new RecommendedAppItem
                 {
                     Id = app.Id,
@@ -665,6 +702,9 @@ public sealed class MainViewModel : ObservableObject
                     HomepageUrl = app.HomepageUrl,
                     IsPortable = app.IsPortable,
                     IsSystemCritical = app.IsSystemCritical,
+                    IsSystemService = app.IsSystemService,
+                    SystemInstallCommand = app.SystemInstallCommand,
+                    SystemInstallArgs = app.SystemInstallArgs,
                     DefaultFolderName = app.DefaultFolderName,
                     UpdateMethod = app.UpdateMethod,
                     IsInstalled = installed,
@@ -677,17 +717,53 @@ public sealed class MainViewModel : ObservableObject
                     : item.GetDefaultTargetPath(Settings.DefaultPortableRoot);
                 RecommendedApps.Add(item);
             }
-            else
+            else if (installed)
             {
-                rec.IsInstalled = installed;
-                rec.InstalledVersion = installed ? (app.InstalledVersion ?? "Installed") : "Not installed";
-                rec.CurrentOrTargetFolder = installed && !string.IsNullOrWhiteSpace(app.InstallPath)
+                rec.IsInstalled = true;
+                rec.InstalledVersion = app.InstalledVersion ?? "Installed";
+                rec.CurrentOrTargetFolder = !string.IsNullOrWhiteSpace(app.InstallPath)
                     ? app.InstallPath
                     : rec.GetDefaultTargetPath(Settings.DefaultPortableRoot);
-                rec.StatusMessage = installed ? "Detected on this PC" : "Ready to install";
-                if (installed) rec.IsSelected = false;
+                rec.StatusMessage = "Detected on this PC";
+                rec.IsSelected = false;
             }
         }
+
+        // 2. Actively detect EVERY RecommendedAppItem across the ENTIRE PC (Program Files, Registry 64/32, PATH, E:\Software, C:\Tools, winget)
+        //    so apps installed anywhere outside C:\Tools are properly recognized as Installed!
+        foreach (var rec in RecommendedApps)
+        {
+            var probe = rec.ToAppEntry();
+            KnownAppsResolver.EnrichApp(probe);
+            await _discoveryService.DetectLocalInstallationAsync(probe, _cachedRegistryApps, scanFolders, wingetInstalledMap, excludedFolders);
+
+            bool detected = probe.Status != AppUpdateStatus.NotInstalled &&
+                            (!string.IsNullOrWhiteSpace(probe.InstalledVersion) || !string.IsNullOrWhiteSpace(probe.InstallPath));
+
+            rec.IsSystemService = probe.IsSystemService;
+            rec.SystemInstallCommand = probe.SystemInstallCommand;
+            rec.SystemInstallArgs = probe.SystemInstallArgs;
+
+            if (detected)
+            {
+                rec.IsInstalled = true;
+                rec.InstalledVersion = probe.InstalledVersion ?? "Installed";
+                rec.CurrentOrTargetFolder = !string.IsNullOrWhiteSpace(probe.InstallPath)
+                    ? probe.InstallPath
+                    : "Detected (Registry / PATH)";
+                rec.StatusMessage = $"Detected ({probe.DetectionSource})";
+                rec.IsSelected = false;
+            }
+            else
+            {
+                rec.IsInstalled = false;
+                rec.InstalledVersion = "Not installed";
+                rec.CurrentOrTargetFolder = rec.GetDefaultTargetPath(Settings.DefaultPortableRoot);
+                rec.StatusMessage = "Ready to install";
+            }
+        }
+
+        RecommendedView.Refresh();
         NotifyCountersChanged();
     }
 
@@ -782,7 +858,7 @@ public sealed class MainViewModel : ObservableObject
             _settingsService.Save(Settings);
 
             SyncCatalogState();
-            SyncRecommendedState();
+            await SyncRecommendedStateAsync();
             AppsView.Refresh();
             ActionableAppsView.Refresh();
             NotifyCountersChanged();
@@ -1052,7 +1128,7 @@ public sealed class MainViewModel : ObservableObject
         // Do NOT call AppsView.Refresh() so only this single row updates smoothly in-place!
         ActionableAppsView.Refresh();
         SyncCatalogState();
-        SyncRecommendedState();
+        await SyncRecommendedStateAsync();
         NotifyCountersChanged();
     }
 
@@ -1186,9 +1262,14 @@ public sealed class MainViewModel : ObservableObject
                 await _versionCheckService.CheckLatestVersionAsync(entry, Settings, new Dictionary<string, WingetPackageInfo>());
             }
 
-            var targetFolder = item.GetDefaultTargetPath(Settings.DefaultPortableRoot);
-            var useDirect = entry.IsPortable && !string.IsNullOrWhiteSpace(entry.DirectDownloadUrl);
-            var req = new InstallRequest(entry, targetFolder, Settings.AddPortableToUserPathByDefault, useDirect);
+            var targetFolder = entry.IsSystemService ? string.Empty : item.GetDefaultTargetPath(Settings.DefaultPortableRoot);
+            var useDirect = !entry.IsSystemService && entry.IsPortable && !string.IsNullOrWhiteSpace(entry.DirectDownloadUrl);
+            var req = new InstallRequest(
+                entry,
+                targetFolder,
+                AddToUserPath: !entry.IsSystemService && entry.IsPortable && Settings.AddPortableToUserPathByDefault,
+                UsePortableDirectDownload: useDirect,
+                CreateStartMenuShortcut: !entry.IsSystemService && entry.IsPortable && Settings.CreateStartMenuShortcutsForTools);
 
             item.StatusMessage = "Downloading & installing...";
             var (ok, msg) = await _installerService.InstallAndPrepareAppAsync(req, line => Log("INFO", item.Name, line));
@@ -1302,8 +1383,8 @@ public sealed class MainViewModel : ObservableObject
             Settings.CustomRecommendedApps = list;
             _settingsService.Save(Settings);
             RebuildRecommendedApps();
-            SyncRecommendedState();
-            StatusMessage = $"Imported {list.Count} apps into Recommended Configuration.";
+            _ = SyncRecommendedStateAsync(forceFreshRegistry: true);
+            StatusMessage = $"Imported {list.Count} apps into Recommended Configuration and verified local installations.";
             Log("INFO", "Recommended", StatusMessage);
         }
         catch (Exception ex)
@@ -1868,6 +1949,7 @@ public sealed class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(DefaultPortableRoot));
         OnPropertyChanged(nameof(AddPortableToUserPathByDefault));
         OnPropertyChanged(nameof(AutoEnsurePortableInPathOnUpdate));
+        OnPropertyChanged(nameof(CreateStartMenuShortcutsForTools));
         OnPropertyChanged(nameof(ExclusionsFolderPath));
         OnPropertyChanged(nameof(AskRestorePointBeforeDriverUpdates));
         OnPropertyChanged(nameof(AskRestorePointBeforeSystemAppUpdates));
