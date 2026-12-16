@@ -489,7 +489,7 @@ public sealed class MainViewModel : ObservableObject
 
         IsAdministrator = CheckIsAdministrator();
         WindowsVersionLabel = $"Windows 11 (Build {Environment.OSVersion.Version.Build})";
-        _showLogDrawer = settings.ShowActivityLogDrawer;
+        _showLogDrawer = false;
         _showInboxDrivers = settings.ShowMicrosoftInboxDrivers;
 
         foreach (var f in settings.AdditionalScanFolders)

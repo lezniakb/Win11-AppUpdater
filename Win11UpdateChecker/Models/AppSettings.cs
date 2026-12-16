@@ -67,7 +67,7 @@ public sealed class AppSettings
     // UI & Diagnostics preferences
     public bool ShowActivityLogDrawer { get; set; } = false;
     public bool EnableVerboseLogging { get; set; } = true;
-    public bool AutoOpenLogOnError { get; set; } = true;
+    public bool AutoOpenLogOnError { get; set; } = false;
     public List<string> ExcludedAppIds { get; set; } = new();
     public List<AppEntry> CustomMonitoredApps { get; set; } = new();
     public List<string> RemovedDefaultAppIds { get; set; } = new();
