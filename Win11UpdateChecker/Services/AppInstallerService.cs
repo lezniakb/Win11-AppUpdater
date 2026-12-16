@@ -72,11 +72,13 @@ public sealed class AppInstallerService
                 }
             }
 
-            // 3. Portable GitHub EXE / ZIP direct update into existing folder
-            if (app.IsPortable && !string.IsNullOrWhiteSpace(app.DirectDownloadUrl) && !string.IsNullOrWhiteSpace(app.InstallPath))
+            // 3. GitHub Direct Release deployment (portable .zip/.exe OR Windows .msi/.exe installer!)
+            if ((app.IsPortable || app.UpdateMethod == AppUpdateMethod.GitHubInstaller) && !string.IsNullOrWhiteSpace(app.DirectDownloadUrl))
             {
-                var folder = NormalizePortableRootFolder(app, app.InstallPath);
-                return await DownloadAndDeployPortableAsync(app, folder, addToPath: settings.AutoEnsurePortableInPathOnUpdate, onLog, ct);
+                var folder = !string.IsNullOrWhiteSpace(app.InstallPath)
+                    ? NormalizePortableRootFolder(app, app.InstallPath)
+                    : Path.Combine(settings.DefaultPortableRoot, string.IsNullOrWhiteSpace(app.DefaultFolderName) ? CatalogService.SanitizeFolderName(app.Name) : app.DefaultFolderName);
+                return await DownloadAndDeployGitHubAssetAsync(app, folder, addToPath: app.IsPortable && settings.AutoEnsurePortableInPathOnUpdate, onLog, ct);
             }
 
             // 4. Winget upgrade (with automatic fallback to `winget install` when winget says 0x8A150014 No installed package found!)
@@ -144,7 +146,7 @@ public sealed class AppInstallerService
         {
             if (request.UsePortableDirectDownload && !string.IsNullOrWhiteSpace(app.DirectDownloadUrl))
             {
-                return await DownloadAndDeployPortableAsync(app, request.TargetFolder, request.AddToUserPath, onLog, ct);
+                return await DownloadAndDeployGitHubAssetAsync(app, request.TargetFolder, request.AddToUserPath, onLog, ct);
             }
 
             // Prepare dedicated folder first if requested
@@ -174,8 +176,8 @@ public sealed class AppInstallerService
                 // Fallback to direct download if winget failed and direct URL exists
                 if (!string.IsNullOrWhiteSpace(app.DirectDownloadUrl))
                 {
-                    onLog?.Invoke("winget install returned non-zero; trying direct download...");
-                    return await DownloadAndDeployPortableAsync(app, request.TargetFolder, request.AddToUserPath, onLog, ct);
+                    onLog?.Invoke("winget install returned non-zero; trying direct GitHub release download...");
+                    return await DownloadAndDeployGitHubAssetAsync(app, request.TargetFolder, request.AddToUserPath, onLog, ct);
                 }
 
                 return (false, $"winget install failed for {app.Name} ({app.WingetId}).\n\n{DiagnosticLogger.FormatProcessFailure("winget", $"install --id \"{app.WingetId}\" -e", res)}");
@@ -183,7 +185,7 @@ public sealed class AppInstallerService
 
             if (!string.IsNullOrWhiteSpace(app.DirectDownloadUrl))
             {
-                return await DownloadAndDeployPortableAsync(app, request.TargetFolder, request.AddToUserPath, onLog, ct);
+                return await DownloadAndDeployGitHubAssetAsync(app, request.TargetFolder, request.AddToUserPath, onLog, ct);
             }
 
             if (!string.IsNullOrWhiteSpace(app.HomepageUrl))
@@ -200,7 +202,7 @@ public sealed class AppInstallerService
         }
     }
 
-    private async Task<(bool Success, string Message)> DownloadAndDeployPortableAsync(
+    private async Task<(bool Success, string Message)> DownloadAndDeployGitHubAssetAsync(
         AppEntry app,
         string targetFolder,
         bool addToPath,
@@ -208,7 +210,6 @@ public sealed class AppInstallerService
         CancellationToken ct)
     {
         var downloadUrl = app.DirectDownloadUrl!;
-        Directory.CreateDirectory(targetFolder);
         onLog?.Invoke($"Downloading {app.Name} from {downloadUrl}...");
 
         var fileName = Path.GetFileName(new Uri(downloadUrl).LocalPath);
@@ -227,6 +228,36 @@ public sealed class AppInstallerService
                 await input.CopyToAsync(output, ct);
             }
 
+            // Case A: Windows MSI Installer (.msi)
+            if (fileName.EndsWith(".msi", StringComparison.OrdinalIgnoreCase))
+            {
+                onLog?.Invoke($"Download complete. Launching Windows Installer (.msi) for {app.Name}...");
+                var msiArgs = $"/i \"{tempFile}\" /passive /norestart";
+                var res = await ProcessRunner.RunAsync("msiexec.exe", msiArgs, timeoutMs: 600_000, onOutputLine: onLog, cancellationToken: ct);
+                if (res.ExitCode is 0 or 3010)
+                {
+                    var note = res.ExitCode == 3010 ? " (a reboot may be required to finalize)" : string.Empty;
+                    onLog?.Invoke($"{app.Name} MSI installed successfully{note}.");
+                    return (true, $"{app.Name} installed successfully via GitHub .msi release{note}.");
+                }
+                return (false, $"MSI installer failed for {app.Name}.\n\n{DiagnosticLogger.FormatProcessFailure("msiexec.exe", msiArgs, res)}");
+            }
+
+            // Case B: Windows Setup EXE Installer (filename looks like setup/installer rather than standalone portable exe)
+            if (fileName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && IsWindowsSetupExecutable(fileName, app))
+            {
+                onLog?.Invoke($"Download complete. Running Windows installer '{fileName}' for {app.Name}...");
+                var res = await ProcessRunner.RunAsync(tempFile, string.Empty, timeoutMs: 600_000, onOutputLine: onLog, cancellationToken: ct);
+                if (res.ExitCode == 0)
+                {
+                    onLog?.Invoke($"{app.Name} setup installer completed cleanly.");
+                    return (true, $"{app.Name} installed successfully via GitHub .exe installer.");
+                }
+                return (false, $"Setup installer exited with code {res.ExitCode} for {app.Name}.\n\n{DiagnosticLogger.FormatProcessFailure(fileName, string.Empty, res)}");
+            }
+
+            // Case C: Portable ZIP Archive (.zip) -> deploy directly into C:\Tools\<AppName>
+            Directory.CreateDirectory(targetFolder);
             onLog?.Invoke($"Download complete. Deploying into {targetFolder}...");
 
             if (fileName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
@@ -237,7 +268,6 @@ public sealed class AppInstallerService
                 {
                     ZipFile.ExtractToDirectory(tempFile, extractDir, overwriteFiles: true);
 
-                    // Unwrap single top-level directory inside archive (common for FFmpeg builds & GitHub zips)
                     var topDirs = Directory.GetDirectories(extractDir);
                     var topFiles = Directory.GetFiles(extractDir);
                     var sourceRoot = (topDirs.Length == 1 && topFiles.Length == 0) ? topDirs[0] : extractDir;
@@ -251,6 +281,7 @@ public sealed class AppInstallerService
             }
             else
             {
+                // Case D: Standalone portable executable (e.g. yt-dlp.exe)
                 var targetExeName = !string.IsNullOrWhiteSpace(app.ExecutableName) ? app.ExecutableName : fileName;
                 var destPath = Path.Combine(targetFolder, targetExeName);
                 if (File.Exists(destPath))
@@ -277,13 +308,24 @@ public sealed class AppInstallerService
         catch (Exception ex)
         {
             var full = DiagnosticLogger.FormatExceptionFull(ex);
-            DiagnosticLogger.Error("Installer", $"Portable deployment failed for {app.Name} ({downloadUrl} -> {targetFolder})", ex);
-            return (false, $"Portable deployment failed for {app.Name}.\nURL: {downloadUrl}\nTarget: {targetFolder}\n\n{full}");
+            DiagnosticLogger.Error("Installer", $"GitHub deployment failed for {app.Name} ({downloadUrl} -> {targetFolder})", ex);
+            return (false, $"GitHub deployment failed for {app.Name}.\nURL: {downloadUrl}\nTarget: {targetFolder}\n\n{full}");
         }
         finally
         {
             try { if (File.Exists(tempFile)) File.Delete(tempFile); } catch { }
         }
+    }
+
+    private static bool IsWindowsSetupExecutable(string fileName, AppEntry app)
+    {
+        if (app.UpdateMethod == AppUpdateMethod.GitHubInstaller)
+            return true;
+        if (!string.IsNullOrWhiteSpace(app.ExecutableName) && fileName.Equals(app.ExecutableName, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var lower = fileName.ToLowerInvariant();
+        return lower.Contains("setup") || lower.Contains("installer") || lower.Contains("install");
     }
 
     private static string NormalizePortableRootFolder(AppEntry app, string detectedPath)

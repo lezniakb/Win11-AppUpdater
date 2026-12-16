@@ -20,7 +20,8 @@ public enum AppUpdateMethod
     GitHubPortableExe,
     GitHubPortableZip,
     DirectCommand,
-    ManualDownload
+    ManualDownload,
+    GitHubInstaller
 }
 
 public sealed class AppEntry : ObservableObject

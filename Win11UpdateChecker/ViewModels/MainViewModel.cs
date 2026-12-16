@@ -624,6 +624,15 @@ public sealed class MainViewModel : ObservableObject
         foreach (var app in MonitoredApps)
             AddFromEntry(app);
 
+        // Always include the 8 Storytold Craft Suite apps in Recommended Setup (per user preference)
+        var defaultCraftIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "cat-photocraft", "cat-filmcraft", "cat-lightcraft", "cat-printcraft",
+            "cat-wordcraft", "cat-gridcraft", "cat-deckcraft", "cat-pdfcraft"
+        };
+        foreach (var craft in CatalogApps.Where(c => defaultCraftIds.Contains(c.Id)))
+            AddFromEntry(_catalogService.ToAppEntry(craft));
+
         foreach (var customCat in Settings.CustomRecommendedApps)
             AddFromEntry(_catalogService.ToAppEntry(customCat));
 

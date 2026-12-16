@@ -52,7 +52,7 @@
                              Foreground="{DynamicResource TextPrimaryBrush}"
                              FontSize="13"
                              Margin="0,2"
-                             Content="Direct Portable Download (GitHub Release into dedicated folder)" />
+                             Content="GitHub Release Download (Portable ZIP/EXE into folder, or .msi/.exe installer)" />
                 <RadioButton x:Name="WingetRadio"
                              Foreground="{DynamicResource TextPrimaryBrush}"
                              FontSize="13"

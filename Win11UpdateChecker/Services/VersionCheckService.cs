@@ -123,14 +123,15 @@ public sealed class VersionCheckService
                 }
             }
 
-            // 4. Check GitHub Releases (for portable apps needing download URLs, apps without winget, or when winget returned nothing)
+            // 4. Check GitHub Releases (for portable/GitHub apps needing download URLs, apps without winget, or when winget returned nothing)
             bool needGitHub = settings.UseGitHubAndOfficialFeeds &&
                               !string.IsNullOrWhiteSpace(app.GithubRepo) &&
-                              (app.IsPortable || string.IsNullOrWhiteSpace(latest));
+                              (app.IsPortable || app.UpdateMethod == AppUpdateMethod.GitHubInstaller || string.IsNullOrWhiteSpace(latest));
 
             if (needGitHub)
             {
-                var gh = await FetchGitHubLatestSmartAsync(app.GithubRepo!, app.GithubAssetPattern, app.IsPortable, settings, ct);
+                bool needsAsset = app.IsPortable || app.UpdateMethod == AppUpdateMethod.GitHubInstaller || string.IsNullOrWhiteSpace(app.WingetId);
+                var gh = await FetchGitHubLatestSmartAsync(app.GithubRepo!, app.GithubAssetPattern, needsAsset, app.IsPortable, settings, ct);
                 if (gh is not null)
                 {
                     if (!string.IsNullOrWhiteSpace(gh.AssetDownloadUrl))
@@ -279,10 +280,11 @@ public sealed class VersionCheckService
         string repo,
         string? assetPattern,
         bool needsAssetDownloadUrl,
+        bool preferPortableZip,
         AppSettings settings,
         CancellationToken ct)
     {
-        var cacheKey = $"{repo}|{assetPattern}|{settings.IncludePreReleases}";
+        var cacheKey = $"{repo}|{assetPattern}|{preferPortableZip}|{settings.IncludePreReleases}";
         if (_ghCache.TryGetValue(cacheKey, out var cached) && (DateTime.UtcNow - cached.FetchedUtc) < TimeSpan.FromMinutes(10))
         {
             if (!needsAssetDownloadUrl || !string.IsNullOrWhiteSpace(cached.Result.AssetDownloadUrl))
@@ -305,7 +307,7 @@ public sealed class VersionCheckService
                 return null;
         }
 
-        var viaApi = await FetchGitHubLatestApiAsync(repo, assetPattern, settings, ct);
+        var viaApi = await FetchGitHubLatestApiAsync(repo, assetPattern, preferPortableZip, settings, ct);
         if (viaApi is not null)
         {
             _ghCache[cacheKey] = (DateTime.UtcNow, viaApi);
@@ -362,6 +364,7 @@ public sealed class VersionCheckService
     private async Task<GitHubReleaseResult?> FetchGitHubLatestApiAsync(
         string repo,
         string? assetPattern,
+        bool preferPortableZip,
         AppSettings settings,
         CancellationToken ct)
     {
@@ -400,7 +403,7 @@ public sealed class VersionCheckService
                 var fbJson = await fallbackResp.Content.ReadAsStringAsync(ct);
                 using var fbDoc = JsonDocument.Parse(fbJson);
                 if (fbDoc.RootElement.ValueKind == JsonValueKind.Array && fbDoc.RootElement.GetArrayLength() > 0)
-                    return ParseReleaseElement(fbDoc.RootElement[0], assetPattern);
+                    return ParseReleaseElement(fbDoc.RootElement[0], assetPattern, preferPortableZip);
             }
             else
             {
@@ -417,10 +420,10 @@ public sealed class VersionCheckService
             ? doc.RootElement[0]
             : doc.RootElement;
 
-        return ParseReleaseElement(root, assetPattern);
+        return ParseReleaseElement(root, assetPattern, preferPortableZip);
     }
 
-    private static GitHubReleaseResult? ParseReleaseElement(JsonElement release, string? assetPattern)
+    private static GitHubReleaseResult? ParseReleaseElement(JsonElement release, string? assetPattern, bool preferPortableZip)
     {
         if (release.ValueKind != JsonValueKind.Object) return null;
 
@@ -430,33 +433,93 @@ public sealed class VersionCheckService
 
         var version = ExtractNumericVersion(tag) ?? ExtractNumericVersion(name) ?? AppDiscoveryService.CleanVersionString(tag);
 
-        string? assetUrl = null;
+        var assets = new List<(string Name, string Url)>();
         if (release.TryGetProperty("assets", out var assetsProp) && assetsProp.ValueKind == JsonValueKind.Array)
         {
             foreach (var asset in assetsProp.EnumerateArray())
             {
                 var assetName = asset.TryGetProperty("name", out var an) ? an.GetString() ?? string.Empty : string.Empty;
                 var dl = asset.TryGetProperty("browser_download_url", out var du) ? du.GetString() : null;
-                if (string.IsNullOrWhiteSpace(dl)) continue;
-
-                if (!string.IsNullOrWhiteSpace(assetPattern))
-                {
-                    if (assetName.Equals(assetPattern, StringComparison.OrdinalIgnoreCase) ||
-                        assetName.Contains(assetPattern, StringComparison.OrdinalIgnoreCase))
-                    {
-                        assetUrl = dl;
-                        break;
-                    }
-                }
-                else if (assetName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ||
-                         assetName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
-                {
-                    assetUrl ??= dl;
-                }
+                if (!string.IsNullOrWhiteSpace(assetName) && !string.IsNullOrWhiteSpace(dl))
+                    assets.Add((assetName, dl));
             }
         }
 
+        string? assetUrl = SelectBestWindowsAsset(assets, assetPattern, preferPortableZip);
         return new GitHubReleaseResult(version, htmlUrl, assetUrl);
+    }
+
+    /// <summary>
+    /// Intelligently selects the best Windows x64 GitHub release asset (.zip portable, .msi, or .exe installer),
+    /// ignoring Linux/macOS/checksum artifacts.
+    /// </summary>
+    private static string? SelectBestWindowsAsset(List<(string Name, string Url)> assets, string? assetPattern, bool preferPortableZip)
+    {
+        if (assets.Count == 0) return null;
+
+        // 1. Exact or explicit pattern match first
+        if (!string.IsNullOrWhiteSpace(assetPattern))
+        {
+            var exact = assets.FirstOrDefault(a => a.Name.Equals(assetPattern, StringComparison.OrdinalIgnoreCase));
+            if (exact.Url is not null) return exact.Url;
+
+            var patternMatches = assets.Where(a => a.Name.Contains(assetPattern, StringComparison.OrdinalIgnoreCase) && IsWindowsCompatibleAsset(a.Name)).ToList();
+            if (patternMatches.Count > 0)
+            {
+                var x64 = patternMatches.FirstOrDefault(a => IsX64Asset(a.Name));
+                return x64.Url ?? patternMatches[0].Url;
+            }
+        }
+
+        // 2. Score all Windows-compatible downloadable binaries/archives
+        var winAssets = assets.Where(a => IsWindowsCompatibleAsset(a.Name)).ToList();
+        if (winAssets.Count == 0) return null;
+
+        int Score((string Name, string Url) a)
+        {
+            var n = a.Name.ToLowerInvariant();
+            int score = 0;
+
+            if (n.Contains("win") || n.Contains("windows") || n.EndsWith(".msi") || n.EndsWith(".exe")) score += 40;
+            if (IsX64Asset(n)) score += 25;
+            if (n.Contains("arm64") || n.Contains("aarch64") || n.Contains("x86") && !n.Contains("x86_64")) score -= 25;
+            if (n.Contains("portable")) score += preferPortableZip ? 20 : 5;
+
+            if (preferPortableZip)
+            {
+                if (n.EndsWith(".zip")) score += 35;
+                else if (n.EndsWith(".msi")) score += 25;
+                else if (n.EndsWith(".exe")) score += 20;
+            }
+            else
+            {
+                if (n.EndsWith(".msi")) score += 35;
+                else if (n.EndsWith(".exe")) score += 30;
+                else if (n.EndsWith(".zip")) score += 15;
+            }
+
+            return score;
+        }
+
+        return winAssets.OrderByDescending(Score).First().Url;
+    }
+
+    private static bool IsWindowsCompatibleAsset(string name)
+    {
+        var n = name.ToLowerInvariant();
+        if (!(n.EndsWith(".zip") || n.EndsWith(".msi") || n.EndsWith(".exe")))
+            return false;
+        if (n.Contains("linux") || n.Contains("macos") || n.Contains("darwin") || n.Contains("osx") ||
+            n.Contains("ubuntu") || n.Contains("debian") || n.Contains("fedora") || n.Contains("freebsd") ||
+            n.Contains("android") || n.Contains("ios") || n.Contains("wasm") || n.Contains("source"))
+            return false;
+        return true;
+    }
+
+    private static bool IsX64Asset(string name)
+    {
+        var n = name.ToLowerInvariant();
+        return n.Contains("x64") || n.Contains("x86_64") || n.Contains("amd64") || n.Contains("win64");
     }
 
     private static string? ExtractNumericVersion(string input)

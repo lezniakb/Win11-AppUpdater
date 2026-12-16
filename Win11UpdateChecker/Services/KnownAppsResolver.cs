@@ -73,7 +73,24 @@ public static class KnownAppsResolver
         new("visual studio code", "Microsoft.VisualStudioCode", null, null, "Code.exe", null, "https://code.visualstudio.com/", "Virtualization & AI"),
         new("pycharm", "JetBrains.PyCharm.Community", null, null, null, null, "https://www.jetbrains.com/pycharm/", "Virtualization & AI"),
         new("intellij idea", "JetBrains.IntelliJIDEA.Community", null, null, null, null, "https://www.jetbrains.com/idea/", "Virtualization & AI"),
-        new("texstudio", "TeXstudio.TeXstudio", "texstudio-org/texstudio", null, "texstudio.exe", null, "https://www.texstudio.org/", "Utilities")
+        new("texstudio", "TeXstudio.TeXstudio", "texstudio-org/texstudio", null, "texstudio.exe", null, "https://www.texstudio.org/", "Utilities"),
+
+        // Storytold Craft Suite (Creative & Design / Office & Productivity)
+        new("photocraft", null, "storytold/photocraft", null, "photocraft.exe", null, "https://github.com/storytold/photocraft", "Creative & Design", IsPortable: true),
+        new("filmcraft", null, "storytold/filmcraft", null, "filmcraft.exe", null, "https://github.com/storytold/filmcraft", "Creative & Design", IsPortable: true),
+        new("lightcraft", null, "storytold/lightcraft", null, "lightcraft.exe", null, "https://github.com/storytold/lightcraft", "Creative & Design", IsPortable: true),
+        new("printcraft", null, "storytold/printcraft", null, "printcraft.exe", null, "https://github.com/storytold/printcraft", "Creative & Design", IsPortable: true),
+        new("wordcraft", null, "storytold/wordcraft", null, "wordcraft.exe", null, "https://github.com/storytold/wordcraft", "Office & Productivity", IsPortable: true),
+        new("gridcraft", null, "storytold/gridcraft", null, "gridcraft.exe", null, "https://github.com/storytold/gridcraft", "Office & Productivity", IsPortable: true),
+        new("deckcraft", null, "storytold/deckcraft", null, "deckcraft.exe", null, "https://github.com/storytold/deckcraft", "Office & Productivity", IsPortable: true),
+        new("pdfcraft", null, "storytold/pdfcraft", null, "pdfcraft.exe", null, "https://github.com/storytold/pdfcraft", "Office & Productivity", IsPortable: true),
+
+        // Additional power-user tools
+        new("dlss swapper", "beeradmoore.dlss-swapper", "beeradmoore/dlss-swapper", null, "DLSS Swapper.exe", null, "https://github.com/beeradmoore/dlss-swapper", "Gaming"),
+        new("staxrip", null, "staxrip/staxrip", null, "StaxRip.exe", null, "https://github.com/staxrip/staxrip", "Video & Encoding", IsPortable: true),
+        new("openrgb", "CalcProgrammer1.OpenRGB", null, null, "OpenRGB.exe", null, "https://openrgb.org/", "System Monitoring", new[] { @"C:\Program Files\OpenRGB" }),
+        new("bulk crap uninstaller", "Klocman.BulkCrapUninstaller", "Klocman/Bulk-Crap-Uninstaller", null, "BCUninstaller.exe", null, "https://www.bcuninstaller.com/", "Utilities", new[] { @"C:\Program Files\BCUninstaller" }),
+        new("bcuninstaller", "Klocman.BulkCrapUninstaller", "Klocman/Bulk-Crap-Uninstaller", null, "BCUninstaller.exe", null, "https://www.bcuninstaller.com/", "Utilities", new[] { @"C:\Program Files\BCUninstaller" })
     };
 
     public static string NormalizeAppName(string? name)
