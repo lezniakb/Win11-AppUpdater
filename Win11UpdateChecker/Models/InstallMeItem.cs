@@ -19,6 +19,7 @@ public sealed class InstallMeItem : ObservableObject
     public string? HomepageUrl { get; set; }
     public string? RegistryMatchPattern { get; set; }
     public string? ExecutableName { get; set; }
+    public string? DetectFilePath { get; set; }
     public bool AutoUpdatesBuiltIn { get; set; } = true;
     public bool IsBrowserPreset { get; set; }
     public bool IsGamingPreset { get; set; }

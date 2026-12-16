@@ -1,3 +1,4 @@
+using System.IO;
 using System.Text.RegularExpressions;
 using Win11UpdateChecker.Models;
 
@@ -47,6 +48,8 @@ public sealed class InstallMeCatalogService
         new() { Id = "im-moonlight", Name = "Moonlight", Category = "Gaming & Launchers", Tags = "gaming,streaming,remote play,sunshine", Description = "Low-latency open-source PC game streaming client.", WingetId = "MoonlightGameStreamingProject.Moonlight", RegistryMatchPattern = @"Moonlight", HomepageUrl = "https://moonlight-stream.org/" },
         new() { Id = "im-sunshine", Name = "Sunshine", Category = "Gaming & Launchers", Tags = "gaming,streaming,host,nvenc,hdr", Description = "Self-hosted low-latency game streaming host for Moonlight.", WingetId = "LizardByte.Sunshine", RegistryMatchPattern = @"Sunshine", HomepageUrl = "https://app.lizardbyte.dev/Sunshine/" },
         new() { Id = "im-dlss", Name = "DLSS Swapper", Category = "Gaming & Launchers", Tags = "gaming,dlss,fsr,xess,nvidia", Description = "Easily download and update NVIDIA DLSS, FSR & XeSS DLLs per game.", WingetId = "beeradmoore.dlss-swapper", RegistryMatchPattern = @"DLSS Swapper", HomepageUrl = "https://github.com/beeradmoore/dlss-swapper", IsGamingPreset = true },
+        new() { Id = "im-directx", Name = "DirectX End-User Runtime (DirectX 9/10/11 Legacy DLLs)", Category = "Gaming & Launchers", Tags = "gaming,directx,dx9,d3dx9,xinput,xaudio,essential", Description = "Legacy DirectX June 2010 runtime DLLs (d3dx9_43.dll, XAudio2, XInput) required by hundreds of PC games.", WingetId = "Microsoft.DirectX", DetectFilePath = @"C:\Windows\System32\d3dx9_43.dll", HomepageUrl = "https://www.microsoft.com/en-us/download/details.aspx?id=35", AutoUpdatesBuiltIn = false, IsGamingPreset = true, IsEssentialsPreset = true },
+        new() { Id = "im-physx", Name = "NVIDIA PhysX System Software", Category = "Gaming & Launchers", Tags = "gaming,physx,nvidia,physics", Description = "Hardware-accelerated physics runtime required by many PC games.", WingetId = "Nvidia.PhysX", RegistryMatchPattern = @"NVIDIA PhysX System Software", HomepageUrl = "https://www.nvidia.com/en-us/drivers/physx/physx-9-19-0218-driver/", AutoUpdatesBuiltIn = false, IsGamingPreset = true },
         new() { Id = "im-rtss", Name = "RivaTuner Statistics Server (RTSS)", Category = "Gaming & Launchers", Tags = "gaming,fps,frametime,osd,overlay", Description = "Precision frame rate limiter and hardware telemetry overlay.", WingetId = "Guru3D.RTSS", RegistryMatchPattern = @"RivaTuner Statistics Server", HomepageUrl = "https://www.guru3d.com/download/rtss-rivatuner-statistics-server-download/" },
 
         // ==================== MEDIA, MUSIC & STREAMING ====================
@@ -136,6 +139,12 @@ public sealed class InstallMeCatalogService
                     found = true;
                     version = string.IsNullOrWhiteSpace(reg.DisplayVersion) ? "Installed" : AppDiscoveryService.CleanVersionString(reg.DisplayVersion);
                 }
+            }
+
+            if (!found && !string.IsNullOrWhiteSpace(item.DetectFilePath) && File.Exists(item.DetectFilePath))
+            {
+                found = true;
+                version = "Installed (System DLL)";
             }
 
             if (!found && !string.IsNullOrWhiteSpace(item.ExecutableName))
