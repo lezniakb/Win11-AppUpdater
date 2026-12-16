@@ -195,35 +195,63 @@ public sealed class AppInstallerService
                 return await DownloadAndDeployGitHubAssetAsync(app, request.TargetFolder, request.AddToUserPath, request.CreateStartMenuShortcut, request.CreateDesktopShortcut, onLog, ct);
             }
 
-            // Prepare dedicated folder first ONLY for portable/custom-folder installs
-            if (app.IsPortable && !string.IsNullOrWhiteSpace(request.TargetFolder))
+            // Prepare dedicated folder in C:\Tools\<AppName> for ALL non-service apps (both portable & installable)
+            bool hasTargetFolder = !app.IsSystemService && !string.IsNullOrWhiteSpace(request.TargetFolder);
+            bool folderCreatedNow = false;
+            if (hasTargetFolder)
             {
+                folderCreatedNow = !Directory.Exists(request.TargetFolder);
                 Directory.CreateDirectory(request.TargetFolder);
-                onLog?.Invoke($"Prepared dedicated directory: {request.TargetFolder}");
+                onLog?.Invoke($"Prepared installation directory: {request.TargetFolder}");
             }
 
-            // Install via winget
+            // Install via winget (prefer C:\Tools\<AppName> via --location, with automatic native fallback if installer rejects custom location)
             if (!string.IsNullOrWhiteSpace(app.WingetId) && _wingetService.IsAvailable)
             {
-                var customLoc = app.IsPortable ? request.TargetFolder : null;
+                var customLoc = hasTargetFolder ? request.TargetFolder : null;
                 var res = await _wingetService.InstallPackageAsync(app.WingetId, customLoc, onLog, ct);
+                bool usedNativeFallback = false;
+
+                if (res.ExitCode is not (0 or 3010 or WingetService.ExitCodeNoApplicableUpdate) && !string.IsNullOrWhiteSpace(customLoc))
+                {
+                    onLog?.Invoke($"Installer for {app.Name} did not accept custom location '{customLoc}' (exit {res.ExitCode}); retrying native Windows installation...");
+                    TryDeleteEmptyDirectory(customLoc, folderCreatedNow);
+                    res = await _wingetService.InstallPackageAsync(app.WingetId, customLocation: null, onLog, ct);
+                    usedNativeFallback = true;
+                }
+
                 if (res.ExitCode is 0 or 3010 or WingetService.ExitCodeNoApplicableUpdate)
                 {
-                    if (app.IsPortable && !string.IsNullOrWhiteSpace(request.TargetFolder) && Directory.Exists(request.TargetFolder))
+                    var effectiveFolder = !usedNativeFallback && hasTargetFolder && Directory.Exists(request.TargetFolder) &&
+                                          Directory.EnumerateFileSystemEntries(request.TargetFolder).Any()
+                        ? request.TargetFolder
+                        : null;
+
+                    if (effectiveFolder is null && hasTargetFolder)
+                        TryDeleteEmptyDirectory(request.TargetFolder, folderCreatedNow);
+
+                    if (effectiveFolder is not null && request.AddToUserPath)
                     {
-                        var pathToAdd = Directory.Exists(Path.Combine(request.TargetFolder, "bin"))
-                            ? Path.Combine(request.TargetFolder, "bin")
-                            : request.TargetFolder;
-                        if (request.AddToUserPath)
-                            AddDirectoryToUserPath(pathToAdd, onLog, prepend: true);
+                        var pathToAdd = Directory.Exists(Path.Combine(effectiveFolder, "bin"))
+                            ? Path.Combine(effectiveFolder, "bin")
+                            : effectiveFolder;
+                        AddDirectoryToUserPath(pathToAdd, onLog, prepend: true);
+                    }
+
+                    if (!app.IsSystemService)
+                    {
                         if (request.CreateStartMenuShortcut)
-                            TryCreateStartMenuShortcut(app, request.TargetFolder, onLog);
+                            TryCreateStartMenuShortcut(app, effectiveFolder, onLog);
+                        if (request.CreateDesktopShortcut)
+                            TryCreateDesktopShortcut(app, effectiveFolder, onLog);
                     }
-                    if (request.CreateDesktopShortcut && !app.IsSystemService)
-                    {
-                        TryCreateDesktopShortcut(app, request.TargetFolder, onLog);
-                    }
-                    return (true, $"{app.Name} installed successfully.");
+
+                    var locNote = effectiveFolder is not null
+                        ? $" Installed into {effectiveFolder}."
+                        : usedNativeFallback
+                            ? " Installed natively (installer does not support custom folder)."
+                            : string.Empty;
+                    return (true, $"{app.Name} installed successfully.{locNote}");
                 }
 
                 // Fallback to direct download if winget failed and direct URL exists
@@ -233,6 +261,7 @@ public sealed class AppInstallerService
                     return await DownloadAndDeployGitHubAssetAsync(app, request.TargetFolder, request.AddToUserPath, request.CreateStartMenuShortcut, request.CreateDesktopShortcut, onLog, ct);
                 }
 
+                TryDeleteEmptyDirectory(request.TargetFolder, folderCreatedNow);
                 return (false, $"winget install failed for {app.Name} ({app.WingetId}).\n\n{DiagnosticLogger.FormatProcessFailure("winget", $"install --id \"{app.WingetId}\" -e", res)}");
             }
 
@@ -422,30 +451,51 @@ public sealed class AppInstallerService
         }
     }
 
-    /// <summary>
-    /// Creates a searchable Windows Start Menu Programs shortcut (.lnk) for an app installed in C:\Tools (or portable folder)
-    /// using built-in WScript.Shell COM (zero NuGet dependencies).
-    /// </summary>
-    public static void TryCreateStartMenuShortcut(AppEntry app, string installFolder, Action<string>? onLog = null)
+    private static void TryDeleteEmptyDirectory(string? dir, bool createdNow)
     {
-        if (string.IsNullOrWhiteSpace(installFolder) || !Directory.Exists(installFolder))
-            return;
+        if (!createdNow || string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) return;
+        try
+        {
+            if (!Directory.EnumerateFileSystemEntries(dir).Any())
+                Directory.Delete(dir);
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// Creates a searchable Windows Start Menu Programs shortcut (.lnk) for ANY newly installed non-service app
+    /// (C:\Tools or native install) so it immediately shows up when searched in Windows Start.
+    /// Skips creating a duplicate if the installer already registered a Start Menu Programs shortcut.
+    /// </summary>
+    public static void TryCreateStartMenuShortcut(AppEntry app, string? preferredFolder, Action<string>? onLog = null)
+    {
+        if (app.IsSystemService) return;
 
         object? shellObj = null;
         try
         {
-            var exePath = FindPrimaryExecutableForShortcut(app, installFolder);
-            if (string.IsNullOrWhiteSpace(exePath) || !File.Exists(exePath))
-            {
-                DiagnosticLogger.Debug("StartMenu", $"No executable found inside '{installFolder}' for Start Menu shortcut.");
-                return;
-            }
-
             var programsDir = Environment.GetFolderPath(Environment.SpecialFolder.Programs);
+            var commonProgramsDir = Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms);
             Directory.CreateDirectory(programsDir);
 
             var safeName = CatalogService.SanitizeFolderName(app.Name);
             var shortcutPath = Path.Combine(programsDir, $"{safeName}.lnk");
+
+            // Avoid duplicating Start Menu shortcuts already created by MSI/EXE installers
+            if (File.Exists(shortcutPath) ||
+                StartMenuAlreadyHasShortcutForApp(programsDir, app.Name) ||
+                StartMenuAlreadyHasShortcutForApp(commonProgramsDir, app.Name))
+            {
+                DiagnosticLogger.Debug("StartMenu", $"Start Menu Programs shortcut already exists for '{app.Name}'; skipping duplicate.");
+                return;
+            }
+
+            var exePath = ResolveExecutableForShortcut(app, preferredFolder);
+            if (string.IsNullOrWhiteSpace(exePath) || !File.Exists(exePath))
+            {
+                DiagnosticLogger.Debug("StartMenu", $"No executable found for '{app.Name}' to add to Start Menu Programs.");
+                return;
+            }
 
             var shellType = Type.GetTypeFromProgID("WScript.Shell");
             if (shellType is null) return;
@@ -456,12 +506,12 @@ public sealed class AppInstallerService
             if (shortcut is null) return;
 
             ComHelper.SetProp(shortcut, "TargetPath", exePath);
-            ComHelper.SetProp(shortcut, "WorkingDirectory", Path.GetDirectoryName(exePath) ?? installFolder);
+            ComHelper.SetProp(shortcut, "WorkingDirectory", Path.GetDirectoryName(exePath) ?? preferredFolder ?? programsDir);
             ComHelper.SetProp(shortcut, "Description", string.IsNullOrWhiteSpace(app.Description) ? app.Name : app.Description);
             ComHelper.SetProp(shortcut, "IconLocation", $"{exePath},0");
             ComHelper.Invoke(shortcut, "Save");
 
-            onLog?.Invoke($"Added Start Menu shortcut: '{shortcutPath}' → '{exePath}' (searchable via Windows Start).");
+            onLog?.Invoke($"Added Start Menu Programs shortcut: '{shortcutPath}' → '{exePath}' (searchable via Windows Start).");
         }
         catch (Exception ex)
         {
@@ -472,6 +522,34 @@ public sealed class AppInstallerService
             if (shellObj is not null && Marshal.IsComObject(shellObj))
                 Marshal.ReleaseComObject(shellObj);
         }
+    }
+
+    private static bool StartMenuAlreadyHasShortcutForApp(string programsRoot, string appName)
+    {
+        if (string.IsNullOrWhiteSpace(programsRoot) || !Directory.Exists(programsRoot)) return false;
+        try
+        {
+            var cleanApp = KnownAppsResolver.NormalizeAppName(appName);
+            if (cleanApp.Length < 3) return false;
+
+            // Check root Programs folder + 1 level of subfolders (where installers put vendor folders)
+            if (Directory.GetFiles(programsRoot, "*.lnk")
+                .Any(f => Path.GetFileNameWithoutExtension(f).Contains(cleanApp, StringComparison.OrdinalIgnoreCase)))
+                return true;
+
+            foreach (var sub in Directory.GetDirectories(programsRoot))
+            {
+                try
+                {
+                    if (Directory.GetFiles(sub, "*.lnk")
+                        .Any(f => Path.GetFileNameWithoutExtension(f).Contains(cleanApp, StringComparison.OrdinalIgnoreCase)))
+                        return true;
+                }
+                catch { }
+            }
+        }
+        catch { }
+        return false;
     }
 
     /// <summary>
@@ -501,7 +579,7 @@ public sealed class AppInstallerService
                 return;
             }
 
-            var exePath = ResolveExecutableForDesktopShortcut(app, preferredFolder);
+            var exePath = ResolveExecutableForShortcut(app, preferredFolder);
             if (string.IsNullOrWhiteSpace(exePath) || !File.Exists(exePath))
             {
                 DiagnosticLogger.Debug("DesktopShortcut", $"No launchable executable located for '{app.Name}'; skipping Desktop shortcut.");
@@ -551,7 +629,7 @@ public sealed class AppInstallerService
         }
     }
 
-    private static string? ResolveExecutableForDesktopShortcut(AppEntry app, string? preferredFolder)
+    private static string? ResolveExecutableForShortcut(AppEntry app, string? preferredFolder)
     {
         if (!string.IsNullOrWhiteSpace(preferredFolder) && Directory.Exists(preferredFolder))
         {
@@ -564,6 +642,11 @@ public sealed class AppInstallerService
             var found = FindPrimaryExecutableForShortcut(app, app.InstallPath);
             if (!string.IsNullOrWhiteSpace(found)) return found;
         }
+
+        // Check freshly written Registry Uninstall keys (DisplayIcon / InstallLocation) for newly installed winget apps
+        var fromReg = FindExecutableFromRegistry(app);
+        if (!string.IsNullOrWhiteSpace(fromReg) && File.Exists(fromReg))
+            return fromReg;
 
         var sig = KnownAppsResolver.FindSignature(app.Name);
         if (sig?.KnownFolders is not null)
@@ -583,6 +666,7 @@ public sealed class AppInstallerService
 
         foreach (var dir in new[]
         {
+            Path.Combine(@"C:\Tools", folderName),
             Path.Combine(pf, folderName),
             Path.Combine(pf86, folderName),
             Path.Combine(localApp, "Programs", folderName),
@@ -600,6 +684,54 @@ public sealed class AppInstallerService
             if (!string.IsNullOrWhiteSpace(inPath)) return inPath;
         }
 
+        return null;
+    }
+
+    private static string? FindExecutableFromRegistry(AppEntry app)
+    {
+        try
+        {
+            var search = KnownAppsResolver.NormalizeAppName(!string.IsNullOrWhiteSpace(app.RegistryMatchName) ? app.RegistryMatchName : app.Name);
+            if (search.Length < 3) return null;
+
+            var roots = new[]
+            {
+                (Registry.LocalMachine, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
+                (Registry.LocalMachine, @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"),
+                (Registry.CurrentUser, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall")
+            };
+
+            foreach (var (hive, subPath) in roots)
+            {
+                using var key = hive.OpenSubKey(subPath);
+                if (key is null) continue;
+                foreach (var subName in key.GetSubKeyNames())
+                {
+                    try
+                    {
+                        using var appKey = key.OpenSubKey(subName);
+                        var displayName = appKey?.GetValue("DisplayName")?.ToString();
+                        if (string.IsNullOrWhiteSpace(displayName)) continue;
+
+                        if (!displayName.Contains(search, StringComparison.OrdinalIgnoreCase)) continue;
+
+                        var icon = appKey?.GetValue("DisplayIcon")?.ToString()?.Split(',')[0].Trim('"');
+                        if (!string.IsNullOrWhiteSpace(icon) && icon.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && File.Exists(icon) &&
+                            !Path.GetFileName(icon).StartsWith("unins", StringComparison.OrdinalIgnoreCase))
+                            return icon;
+
+                        var loc = appKey?.GetValue("InstallLocation")?.ToString()?.Trim('"');
+                        if (!string.IsNullOrWhiteSpace(loc) && Directory.Exists(loc))
+                        {
+                            var exe = FindPrimaryExecutableForShortcut(app, loc);
+                            if (!string.IsNullOrWhiteSpace(exe)) return exe;
+                        }
+                    }
+                    catch { }
+                }
+            }
+        }
+        catch { }
         return null;
     }
 

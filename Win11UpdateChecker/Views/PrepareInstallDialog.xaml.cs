@@ -33,8 +33,8 @@ public partial class PrepareInstallDialog : Window
         {
             TitleText.Text = $"Install & Prepare {app.Name}";
             SubtitleText.Text = app.IsPortable
-                ? $"{app.Name} will be installed into a dedicated folder under {settings.DefaultPortableRoot}, added to User PATH, and registered in Start Menu Programs."
-                : $"{app.Name} is not currently detected on this PC. Confirm the installation details below before proceeding.";
+                ? $"{app.Name} will be installed into {settings.DefaultPortableRoot}, added to User PATH, registered in Start Menu Programs, and given a Desktop shortcut."
+                : $"{app.Name} will install into {settings.DefaultPortableRoot} (with automatic native fallback if the installer does not support custom folders), plus Start Menu Programs & Desktop shortcuts.";
 
             var folderName = string.IsNullOrWhiteSpace(app.DefaultFolderName)
                 ? CatalogService.SanitizeFolderName(app.Name)
@@ -43,14 +43,8 @@ public partial class PrepareInstallDialog : Window
             FolderTextBox.Text = Path.Combine(root, folderName);
 
             AddToPathCheckBox.IsChecked = app.IsPortable && settings.AddPortableToUserPathByDefault;
-            StartMenuShortcutCheckBox.IsChecked = app.IsPortable && settings.CreateStartMenuShortcutsForTools;
+            StartMenuShortcutCheckBox.IsChecked = settings.CreateStartMenuShortcutsForTools;
             DesktopShortcutCheckBox.IsChecked = settings.CreateDesktopShortcutsForApps;
-
-            // Hide folder picker if this is a standard non-portable winget installer
-            if (!app.IsPortable && !string.IsNullOrWhiteSpace(app.WingetId))
-            {
-                FolderCard.Visibility = Visibility.Collapsed;
-            }
 
             bool hasDirect = !string.IsNullOrWhiteSpace(app.DirectDownloadUrl) || !string.IsNullOrWhiteSpace(app.GithubRepo);
             bool hasWinget = !string.IsNullOrWhiteSpace(app.WingetId);
@@ -109,7 +103,7 @@ public partial class PrepareInstallDialog : Window
         }
 
         var folder = FolderTextBox.Text.Trim();
-        if (_app.IsPortable && string.IsNullOrWhiteSpace(folder))
+        if (string.IsNullOrWhiteSpace(folder))
         {
             System.Windows.MessageBox.Show(this, "Please specify a valid folder path.", "Invalid Folder", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
@@ -117,7 +111,7 @@ public partial class PrepareInstallDialog : Window
 
         ResultRequest = new InstallRequest(
             _app,
-            _app.IsPortable ? folder : string.Empty,
+            folder,
             AddToPathCheckBox.IsChecked == true,
             PortableRadio.IsChecked == true,
             StartMenuShortcutCheckBox.IsChecked == true,

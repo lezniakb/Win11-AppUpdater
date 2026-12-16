@@ -29,6 +29,9 @@ public sealed class RecommendedAppItem : ObservableObject
     public string? SystemInstallArgs { get; set; }
     public string DefaultFolderName { get; set; } = string.Empty;
     public AppUpdateMethod UpdateMethod { get; set; } = AppUpdateMethod.Winget;
+    public bool IsBrowserPreset { get; set; }
+    public bool IsGamingPreset { get; set; }
+    public bool IsEssentialsPreset { get; set; }
 
     public bool IsSelected { get => _isSelected; set => SetProperty(ref _isSelected, value); }
 
@@ -50,8 +53,14 @@ public sealed class RecommendedAppItem : ObservableObject
     public string StatusMessage { get => _statusMessage; set => SetProperty(ref _statusMessage, value); }
     public bool IsBusy { get => _isBusy; set => SetProperty(ref _isBusy, value); }
 
-    public string StatusBadge => IsInstalled ? "Installed" : "Missing";
+    public string StatusBadge => IsInstalled ? "Installed" : "Available";
     public string ActionButtonText => IsInstalled ? "Reinstall" : "Install";
+    public string InstallModeLabel => IsSystemService
+        ? "Windows Service / Runtime (Native)"
+        : IsPortable
+            ? "Portable → C:\\Tools"
+            : "Install → C:\\Tools";
+
     public string SourceSummary => IsSystemService
         ? (!string.IsNullOrWhiteSpace(SystemInstallCommand) ? $"Windows Service ({SystemInstallCommand})" : $"System Runtime ({WingetId})")
         : IsPortable && !string.IsNullOrWhiteSpace(GithubRepo)
@@ -85,10 +94,8 @@ public sealed class RecommendedAppItem : ObservableObject
     {
         if (IsSystemService)
             return !string.IsNullOrWhiteSpace(SystemInstallCommand)
-                ? "Windows System Feature / Service"
-                : "System Runtime (Program Files)";
-        if (!IsPortable && !string.IsNullOrWhiteSpace(WingetId))
-            return "Standard Windows Installer (winget)";
+                ? $"Windows Service ({SystemInstallCommand})"
+                : "System Runtime (Native)";
 
         var root = string.IsNullOrWhiteSpace(portableRoot) ? @"C:\Tools" : portableRoot;
         var sub = string.IsNullOrWhiteSpace(DefaultFolderName) ? Name.Replace(" ", "") : DefaultFolderName;

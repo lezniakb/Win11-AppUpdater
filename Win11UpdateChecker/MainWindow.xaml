@@ -122,20 +122,6 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Text="🚀  Install Me" VerticalAlignment="Center" />
-                                <Border Grid.Column="1" Background="{DynamicResource InfoSoftBrush}" CornerRadius="10" Padding="7,1" Margin="8,0,0,0">
-                                    <TextBlock Text="{Binding InstallMeTotalCount}" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource InfoBrush}" />
-                                </Border>
-                            </Grid>
-                        </RadioButton>
-
-                        <RadioButton Style="{StaticResource NavItemStyle}" GroupName="MainNav"
-                                     IsChecked="{Binding SelectedTabIndex, Converter={StaticResource TabChecked}, ConverterParameter=6}">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
                                 <TextBlock Text="🧩  Runtimes &amp; SDKs" VerticalAlignment="Center" />
                                 <Border Grid.Column="1" Background="{DynamicResource SuccessSoftBrush}" CornerRadius="10" Padding="7,1" Margin="8,0,0,0">
                                     <TextBlock Text="{Binding RuntimesTotalCount}" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource SuccessBrush}" />
@@ -144,7 +130,7 @@
                         </RadioButton>
 
                         <RadioButton Style="{StaticResource NavItemStyle}" GroupName="MainNav"
-                                     IsChecked="{Binding SelectedTabIndex, Converter={StaticResource TabChecked}, ConverterParameter=7}">
+                                     IsChecked="{Binding SelectedTabIndex, Converter={StaticResource TabChecked}, ConverterParameter=6}">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
@@ -158,14 +144,14 @@
                         </RadioButton>
 
                         <RadioButton Style="{StaticResource NavItemStyle}" GroupName="MainNav"
-                                     IsChecked="{Binding SelectedTabIndex, Converter={StaticResource TabChecked}, ConverterParameter=8}">
+                                     IsChecked="{Binding SelectedTabIndex, Converter={StaticResource TabChecked}, ConverterParameter=7}">
                             <TextBlock Text="💻  System Info" />
                         </RadioButton>
 
                         <Separator Margin="14,10" Background="{DynamicResource BorderBrushSubtle}" />
 
                         <RadioButton Style="{StaticResource NavItemStyle}" GroupName="MainNav"
-                                     IsChecked="{Binding SelectedTabIndex, Converter={StaticResource TabChecked}, ConverterParameter=9}">
+                                     IsChecked="{Binding SelectedTabIndex, Converter={StaticResource TabChecked}, ConverterParameter=8}">
                             <TextBlock Text="☰   Options" />
                         </RadioButton>
                     </StackPanel>
@@ -257,7 +243,7 @@
                                 <TextBlock Text="{Binding WindowsUpdatesCount}" FontSize="32" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,6,0,2" />
                                 <TextBlock Text="Excluded · Manual management only" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
                                 <Button Content="Inspect Read-Only →" Style="{StaticResource CompactButtonStyle}" HorizontalAlignment="Left" Margin="0,12,0,0"
-                                        Command="{Binding NavigateTabCommand}" CommandParameter="7" />
+                                        Command="{Binding NavigateTabCommand}" CommandParameter="6" />
                             </StackPanel>
                         </Border>
 
@@ -582,121 +568,8 @@
                     </ScrollViewer>
                 </Grid>
 
-                <!-- ========== TAB 4: RECOMMENDED CONFIGURATION (FRESH WINDOWS SETUP) ========== -->
+                <!-- ========== TAB 4: RECOMMENDED SETUP & INSTALL (MERGED OPTIONAL INSTALLER) ========== -->
                 <Grid Visibility="{Binding SelectedTabIndex, Converter={StaticResource TabVis}, ConverterParameter=4}">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                    </Grid.RowDefinitions>
-
-                    <Grid Grid.Row="0" Margin="0,0,0,12">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel>
-                            <TextBlock Text="Recommended Configuration (Fresh Install Setup)" FontSize="22" FontWeight="Bold" />
-                            <TextBlock FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,0">
-                                <Run Text="Your complete personal PC setup (portable tools → " />
-                                <Run Text="{Binding DefaultPortableRoot, Mode=OneWay}" FontWeight="SemiBold" />
-                                <Run Text=", system services install natively). Click ✕ to permanently remove any app you don't want." />
-                            </TextBlock>
-                        </StackPanel>
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                            <Button Content="Export Profile" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,0" Command="{Binding ExportRecommendedProfileCommand}" />
-                            <Button Content="Import Profile" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,0" Command="{Binding ImportRecommendedProfileCommand}" />
-                            <Button Content="⬇ Install Selected" Style="{StaticResource AccentButtonStyle}" Command="{Binding InstallSelectedRecommendedCommand}" />
-                        </StackPanel>
-                    </Grid>
-
-                    <!-- Selection Toolbar & Summary -->
-                    <Border Grid.Row="1" Style="{StaticResource CardBorderStyle}" Padding="10,8" Margin="0,0,0,10">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBlock FontSize="13" FontWeight="SemiBold">
-                                    <Run Text="{Binding RecommendedInstalledCount, Mode=OneWay}" />
-                                    <Run Text=" Installed  ·  " />
-                                </TextBlock>
-                                <TextBlock FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource WarningBrush}">
-                                    <Run Text="{Binding RecommendedMissingCount, Mode=OneWay}" />
-                                    <Run Text=" Missing  ·  " />
-                                </TextBlock>
-                                <TextBlock FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}">
-                                    <Run Text="{Binding RecommendedTotalCount, Mode=OneWay}" />
-                                    <Run Text=" Total" />
-                                </TextBlock>
-                            </StackPanel>
-                            <WrapPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                <Button Content="↻ Refresh Detection" Style="{StaticResource CompactButtonStyle}" Margin="0,0,6,0" Command="{Binding RefreshRecommendedCommand}" />
-                                <Button Content="🔍 Detect More PC Apps" Style="{StaticResource CompactButtonStyle}" Margin="0,0,6,0" Command="{Binding DetectAllPcAppsToRecommendedCommand}" />
-                                <Button Content="Select Missing" Style="{StaticResource CompactButtonStyle}" Margin="0,0,6,0" Command="{Binding SelectAllMissingRecommendedCommand}" />
-                                <Button Content="Select All" Style="{StaticResource CompactButtonStyle}" Margin="0,0,6,0" Command="{Binding SelectAllRecommendedCommand}" />
-                                <Button Content="Deselect All" Style="{StaticResource CompactButtonStyle}" Margin="0,0,6,0" Command="{Binding DeselectAllRecommendedCommand}" />
-                                <Button Content="↺ Restore Deleted" Style="{StaticResource CompactButtonStyle}" Command="{Binding RestoreRemovedRecommendedCommand}" />
-                            </WrapPanel>
-                        </Grid>
-                    </Border>
-
-                    <!-- Search & Category Filter -->
-                    <Grid Grid.Row="2" Margin="0,0,0,10">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="10" />
-                            <ColumnDefinition Width="225" />
-                            <ColumnDefinition Width="14" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TextBox Grid.Column="0" Text="{Binding RecommendedSearchText, UpdateSourceTrigger=PropertyChanged}" ToolTip="Search Recommended Setup apps (Signal, Firefox, FFmpeg, Steam, HWiNFO64, CUETools...)" />
-                        <ComboBox Grid.Column="2" ItemsSource="{Binding RecommendedCategories}" SelectedItem="{Binding SelectedRecommendedCategory}" />
-                        <CheckBox Grid.Column="4" Content="Not Installed Only" IsChecked="{Binding ShowOnlyMissingRecommended}" />
-                    </Grid>
-
-                    <DataGrid Grid.Row="3" ItemsSource="{Binding RecommendedView}" IsReadOnly="False">
-                        <DataGrid.Columns>
-                            <DataGridCheckBoxColumn Header="Install" Binding="{Binding IsSelected, UpdateSourceTrigger=PropertyChanged}" Width="60" />
-                            <DataGridTemplateColumn Header="Application" SortMemberPath="Name" SortDirection="Ascending" Width="1.5*" IsReadOnly="True">
-                                <DataGridTemplateColumn.CellTemplate>
-                                    <DataTemplate>
-                                        <StackPanel VerticalAlignment="Center" ToolTip="{Binding Description}">
-                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
-                                            <TextBlock Text="{Binding Category}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
-                                        </StackPanel>
-                                    </DataTemplate>
-                                </DataGridTemplateColumn.CellTemplate>
-                            </DataGridTemplateColumn>
-                            <DataGridTextColumn Header="Status" Binding="{Binding StatusBadge}" Width="90" IsReadOnly="True" />
-                            <DataGridTextColumn Header="Version" Binding="{Binding InstalledVersion}" Width="115" IsReadOnly="True" />
-                            <DataGridTextColumn Header="Target / Current Folder" Binding="{Binding CurrentOrTargetFolder}" Width="1.7*" IsReadOnly="True" />
-                            <DataGridTextColumn Header="Source" Binding="{Binding SourceSummary}" Width="1.4*" IsReadOnly="True" />
-                            <DataGridTemplateColumn Header="Action" Width="155" IsReadOnly="True">
-                                <DataGridTemplateColumn.CellTemplate>
-                                    <DataTemplate>
-                                        <StackPanel Orientation="Horizontal">
-                                            <Button Content="{Binding ActionButtonText}"
-                                                    Style="{StaticResource CompactAccentButtonStyle}"
-                                                    Margin="0,0,6,0"
-                                                    Command="{Binding DataContext.InstallSingleRecommendedCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                    CommandParameter="{Binding}" />
-                                            <Button Content="✕" ToolTip="Permanently delete from Recommended Setup"
-                                                    Style="{StaticResource CompactButtonStyle}"
-                                                    Command="{Binding DataContext.RemoveRecommendedCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                    CommandParameter="{Binding}" />
-                                        </StackPanel>
-                                    </DataTemplate>
-                                </DataGridTemplateColumn.CellTemplate>
-                            </DataGridTemplateColumn>
-                        </DataGrid.Columns>
-                    </DataGrid>
-                </Grid>
-
-                <!-- ========== TAB 5: INSTALL ME (POST-FORMAT, UNMONITORED) ========== -->
-                <Grid Visibility="{Binding SelectedTabIndex, Converter={StaticResource TabVis}, ConverterParameter=5}">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
@@ -712,44 +585,51 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <StackPanel>
-                            <TextBlock Text="Install Me (Post-Format Quick Installer)" FontSize="22" FontWeight="Bold" />
+                            <TextBlock Text="Recommended Setup &amp; Optional Apps" FontSize="22" FontWeight="Bold" />
                             <TextBlock FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,0">
-                                <Run Text="Personalized fresh-install list (unmonitored) · " />
-                                <Run Text="{Binding InstallMeInstalledCount, Mode=OneWay}" FontWeight="SemiBold" />
-                                <Run Text=" / " />
-                                <Run Text="{Binding InstallMeTotalCount, Mode=OneWay}" FontWeight="SemiBold" />
-                                <Run Text=" installed" />
+                                <Run Text="Install what you want, skip the rest · " />
+                                <Run Text="{Binding RecommendedInstalledCount, Mode=OneWay}" FontWeight="SemiBold" />
+                                <Run Text=" Installed  ·  " />
+                                <Run Text="{Binding RecommendedMissingCount, Mode=OneWay}" FontWeight="SemiBold" Foreground="{DynamicResource WarningBrush}" />
+                                <Run Text=" Available  ·  " />
+                                <Run Text="{Binding RecommendedTotalCount, Mode=OneWay}" FontWeight="SemiBold" />
+                                <Run Text=" Total" />
                             </TextBlock>
                         </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                            <Button Content="Export" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,6,0" Command="{Binding ExportInstallMeProfileCommand}" />
-                            <Button Content="Import" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,0" Command="{Binding ImportInstallMeProfileCommand}" />
-                            <Button Content="↻ Refresh Detection" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,0" Command="{Binding RefreshInstallMeCommand}" />
-                            <Button Content="⬇ Install Selected" Style="{StaticResource AccentButtonStyle}" Command="{Binding InstallSelectedInstallMeCommand}" />
+                            <Button Content="Export Profile" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,6,0" Command="{Binding ExportRecommendedProfileCommand}" />
+                            <Button Content="Import Profile" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,0" Command="{Binding ImportRecommendedProfileCommand}" />
+                            <Button Content="↻ Refresh Detection" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,0" Command="{Binding RefreshRecommendedCommand}" />
+                            <Button Content="⬇ Install Selected" Style="{StaticResource AccentButtonStyle}" Command="{Binding InstallSelectedRecommendedCommand}" />
                         </StackPanel>
                     </Grid>
 
                     <!-- Info Notice Banner -->
                     <Border Grid.Row="1" Background="{DynamicResource InfoSoftBrush}" BorderBrush="{DynamicResource InfoBrush}"
                             BorderThickness="1" CornerRadius="8" Padding="12,8" Margin="0,0,0,10">
-                        <TextBlock FontSize="12.5" TextWrapping="Wrap"
-                                   Text="🚀 Tailored post-format installer: portable tools deploy to C:\Tools\&lt;AppName&gt; (+ PATH &amp; Shortcuts), system services install natively, apps are NOT added to Monitored Applications, and clicking ✕ permanently removes any entry from your list." />
+                        <TextBlock FontSize="12.5" TextWrapping="Wrap">
+                            <Run Text="⭐ Portable &amp; installable apps target " />
+                            <Run Text="{Binding DefaultPortableRoot, Mode=OneWay}" FontWeight="SemiBold" />
+                            <Run Text=" (with automatic native fallback if an installer rejects custom folders), services install natively, every installed app is monitored for updates, and Start Menu Programs + Desktop shortcuts are added automatically. Click ✕ to permanently remove any entry." />
+                        </TextBlock>
                     </Border>
 
-                    <!-- Quick Presets & Actions Bar -->
+                    <!-- Quick Presets & Actions Toolbar -->
                     <Border Grid.Row="2" Style="{StaticResource CardBorderStyle}" Padding="10,8" Margin="0,0,0,10">
                         <WrapPanel VerticalAlignment="Center">
                             <TextBlock Text="Quick Select:" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                            <Button Content="🌐 Browsers" Style="{StaticResource CompactButtonStyle}" Margin="0,0,6,0" Command="{Binding SelectBrowsersInstallMeCommand}" />
-                            <Button Content="🎮 Gaming" Style="{StaticResource CompactButtonStyle}" Margin="0,0,6,0" Command="{Binding SelectGamingInstallMeCommand}" />
-                            <Button Content="🧰 Essentials" Style="{StaticResource CompactButtonStyle}" Margin="0,0,6,0" Command="{Binding SelectEssentialsInstallMeCommand}" />
-                            <Button Content="Deselect All" Style="{StaticResource CompactButtonStyle}" Margin="0,0,14,0" Command="{Binding DeselectAllInstallMeCommand}" />
-                            <Button Content="🔍 Detect More PC Apps" Style="{StaticResource CompactButtonStyle}" Margin="0,0,6,0" Command="{Binding DetectAndAddPcAppsToInstallMeCommand}" />
-                            <Button Content="↺ Restore Deleted" Style="{StaticResource CompactButtonStyle}" Command="{Binding RestoreRemovedInstallMeCommand}" />
+                            <Button Content="🌐 Browsers" Style="{StaticResource CompactButtonStyle}" Margin="0,0,6,0" Command="{Binding SelectBrowsersRecommendedCommand}" />
+                            <Button Content="🎮 Gaming" Style="{StaticResource CompactButtonStyle}" Margin="0,0,6,0" Command="{Binding SelectGamingRecommendedCommand}" />
+                            <Button Content="🧰 Essentials" Style="{StaticResource CompactButtonStyle}" Margin="0,0,6,0" Command="{Binding SelectEssentialsRecommendedCommand}" />
+                            <Button Content="Select Available" Style="{StaticResource CompactButtonStyle}" Margin="0,0,6,0" Command="{Binding SelectAllMissingRecommendedCommand}" />
+                            <Button Content="Select All" Style="{StaticResource CompactButtonStyle}" Margin="0,0,6,0" Command="{Binding SelectAllRecommendedCommand}" />
+                            <Button Content="Deselect All" Style="{StaticResource CompactButtonStyle}" Margin="0,0,14,0" Command="{Binding DeselectAllRecommendedCommand}" />
+                            <Button Content="🔍 Detect More PC Apps" Style="{StaticResource CompactButtonStyle}" Margin="0,0,6,0" Command="{Binding DetectAllPcAppsToRecommendedCommand}" />
+                            <Button Content="↺ Restore Deleted" Style="{StaticResource CompactButtonStyle}" Command="{Binding RestoreRemovedRecommendedCommand}" />
                         </WrapPanel>
                     </Border>
 
-                    <!-- Filter & Search -->
+                    <!-- Search & Category Filter -->
                     <Grid Grid.Row="3" Margin="0,0,0,10">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
@@ -758,13 +638,12 @@
                             <ColumnDefinition Width="14" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <TextBox Grid.Column="0" Text="{Binding InstallMeSearchText, UpdateSourceTrigger=PropertyChanged}" ToolTip="Search Signal, Firefox, Brave, Steam, CUETools, BSManager, DirectX, VS Code..." />
-                        <ComboBox Grid.Column="2" ItemsSource="{Binding InstallMeCategories}" SelectedItem="{Binding SelectedInstallMeCategory}" />
-                        <CheckBox Grid.Column="4" Content="Not Installed Only" IsChecked="{Binding ShowOnlyMissingInstallMe}" />
+                        <TextBox Grid.Column="0" Text="{Binding RecommendedSearchText, UpdateSourceTrigger=PropertyChanged}" ToolTip="Search Signal, Firefox, Brave, FFmpeg, Steam, HWiNFO64, CUETools, DirectX..." />
+                        <ComboBox Grid.Column="2" ItemsSource="{Binding RecommendedCategories}" SelectedItem="{Binding SelectedRecommendedCategory}" />
+                        <CheckBox Grid.Column="4" Content="Not Installed Only" IsChecked="{Binding ShowOnlyMissingRecommended}" />
                     </Grid>
 
-                    <!-- Install Me DataGrid -->
-                    <DataGrid Grid.Row="4" ItemsSource="{Binding InstallMeView}" IsReadOnly="False">
+                    <DataGrid Grid.Row="4" ItemsSource="{Binding RecommendedView}" IsReadOnly="False">
                         <DataGrid.Columns>
                             <DataGridCheckBoxColumn Header="Install" Binding="{Binding IsSelected, UpdateSourceTrigger=PropertyChanged}" Width="56" />
                             <DataGridTemplateColumn Header="Application" SortMemberPath="Name" SortDirection="Ascending" Width="1.8*" IsReadOnly="True">
@@ -777,10 +656,11 @@
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTextColumn Header="Category" Binding="{Binding Category}" Width="165" IsReadOnly="True" />
-                            <DataGridTextColumn Header="Status" Binding="{Binding StatusLabel}" Width="85" IsReadOnly="True" />
+                            <DataGridTextColumn Header="Category" Binding="{Binding Category}" Width="155" IsReadOnly="True" />
+                            <DataGridTextColumn Header="Status" Binding="{Binding StatusBadge}" Width="85" IsReadOnly="True" />
+                            <DataGridTextColumn Header="Version" Binding="{Binding InstalledVersion}" Width="105" IsReadOnly="True" />
                             <DataGridTextColumn Header="Install Mode" Binding="{Binding InstallModeLabel}" Width="150" IsReadOnly="True" />
-                            <DataGridTextColumn Header="Location / Target" Binding="{Binding CurrentOrTargetLocation}" Width="1.4*" IsReadOnly="True" />
+                            <DataGridTextColumn Header="Target / Current Folder" Binding="{Binding CurrentOrTargetFolder}" Width="1.5*" IsReadOnly="True" />
                             <DataGridTemplateColumn Header="Action" Width="175" IsReadOnly="True">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
@@ -788,16 +668,16 @@
                                             <Button Content="{Binding ActionButtonText}"
                                                     Style="{StaticResource CompactAccentButtonStyle}"
                                                     Margin="0,0,5,0"
-                                                    Command="{Binding DataContext.InstallSingleInstallMeCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    Command="{Binding DataContext.InstallSingleRecommendedCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                                     CommandParameter="{Binding}" />
                                             <Button Content="↗" ToolTip="Open official website"
                                                     Style="{StaticResource CompactButtonStyle}"
                                                     Margin="0,0,5,0"
                                                     Command="{Binding DataContext.OpenUrlCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                                     CommandParameter="{Binding HomepageUrl}" />
-                                            <Button Content="✕" ToolTip="Permanently delete from Install Me"
+                                            <Button Content="✕" ToolTip="Permanently delete from Recommended Setup"
                                                     Style="{StaticResource CompactButtonStyle}"
-                                                    Command="{Binding DataContext.RemoveInstallMeCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    Command="{Binding DataContext.RemoveRecommendedCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                                     CommandParameter="{Binding}" />
                                         </StackPanel>
                                     </DataTemplate>
@@ -807,8 +687,8 @@
                     </DataGrid>
                 </Grid>
 
-                <!-- ========== TAB 6: RUNTIMES, LIBRARIES & SDKS ========== -->
-                <Grid Visibility="{Binding SelectedTabIndex, Converter={StaticResource TabVis}, ConverterParameter=6}">
+                <!-- ========== TAB 5: RUNTIMES, LIBRARIES & SDKS ========== -->
+                <Grid Visibility="{Binding SelectedTabIndex, Converter={StaticResource TabVis}, ConverterParameter=5}">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
@@ -907,8 +787,8 @@
                     </DataGrid>
                 </Grid>
 
-                <!-- ========== TAB 7: WINDOWS 11 OS UPDATES (READ-ONLY) ========== -->
-                <Grid Visibility="{Binding SelectedTabIndex, Converter={StaticResource TabVis}, ConverterParameter=7}">
+                <!-- ========== TAB 6: WINDOWS 11 OS UPDATES (READ-ONLY) ========== -->
+                <Grid Visibility="{Binding SelectedTabIndex, Converter={StaticResource TabVis}, ConverterParameter=6}">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
@@ -986,8 +866,8 @@
                     </DataGrid>
                 </Grid>
 
-                <!-- ========== TAB 8: SYSTEM INFORMATION ========== -->
-                <Grid Visibility="{Binding SelectedTabIndex, Converter={StaticResource TabVis}, ConverterParameter=8}">
+                <!-- ========== TAB 7: SYSTEM INFORMATION ========== -->
+                <Grid Visibility="{Binding SelectedTabIndex, Converter={StaticResource TabVis}, ConverterParameter=7}">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
@@ -1041,8 +921,8 @@
                     </ScrollViewer>
                 </Grid>
 
-                <!-- ========== TAB 9: OPTIONS ========== -->
-                <Grid Visibility="{Binding SelectedTabIndex, Converter={StaticResource TabVis}, ConverterParameter=9}">
+                <!-- ========== TAB 8: OPTIONS ========== -->
+                <Grid Visibility="{Binding SelectedTabIndex, Converter={StaticResource TabVis}, ConverterParameter=8}">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
@@ -1095,7 +975,7 @@
                                     </Grid>
                                     <CheckBox Content="Automatically add newly installed portable CLI tools (ffmpeg, yt-dlp, etc.) to User PATH" IsChecked="{Binding AddPortableToUserPathByDefault}" Margin="0,0,0,8" />
                                     <CheckBox Content="Automatically ensure &amp; prioritize updated portable tools in User PATH so terminals always use the latest version" IsChecked="{Binding AutoEnsurePortableInPathOnUpdate}" Margin="0,0,0,8" />
-                                    <CheckBox Content="Automatically create Windows Start Menu Programs shortcuts for apps installed in C:\Tools (searchable in Start)" IsChecked="{Binding CreateStartMenuShortcutsForTools}" Margin="0,0,0,8" />
+                                    <CheckBox Content="Automatically add newly installed apps to Start Menu Programs (so they show up when searched)" IsChecked="{Binding CreateStartMenuShortcutsForTools}" Margin="0,0,0,8" />
                                     <CheckBox Content="Automatically create a Desktop shortcut when installing new apps (if possible)" IsChecked="{Binding CreateDesktopShortcutsForApps}" Margin="0,0,0,12" />
 
                                     <TextBlock Text="Folders Scanned for Existing Portable Tools" FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6" />
