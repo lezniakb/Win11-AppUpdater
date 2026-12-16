@@ -837,7 +837,8 @@
                                     </Grid>
                                     <CheckBox Content="Automatically add newly installed portable CLI tools (ffmpeg, yt-dlp, etc.) to User PATH" IsChecked="{Binding AddPortableToUserPathByDefault}" Margin="0,0,0,8" />
                                     <CheckBox Content="Automatically ensure &amp; prioritize updated portable tools in User PATH so terminals always use the latest version" IsChecked="{Binding AutoEnsurePortableInPathOnUpdate}" Margin="0,0,0,8" />
-                                    <CheckBox Content="Automatically create Windows Start Menu Programs shortcuts for apps installed in C:\Tools (searchable in Start)" IsChecked="{Binding CreateStartMenuShortcutsForTools}" Margin="0,0,0,12" />
+                                    <CheckBox Content="Automatically create Windows Start Menu Programs shortcuts for apps installed in C:\Tools (searchable in Start)" IsChecked="{Binding CreateStartMenuShortcutsForTools}" Margin="0,0,0,8" />
+                                    <CheckBox Content="Automatically create a Desktop shortcut when installing new apps (if possible)" IsChecked="{Binding CreateDesktopShortcutsForApps}" Margin="0,0,0,12" />
 
                                     <TextBlock Text="Folders Scanned for Existing Portable Tools" FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6" />
                                     <ItemsControl ItemsSource="{Binding ScanFolders}" Margin="0,0,0,8">

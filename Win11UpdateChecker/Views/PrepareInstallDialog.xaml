@@ -74,6 +74,9 @@
                              FontSize="13"
                              Margin="0,6,0,2"
                              Content="Windows Package Manager (winget install)" />
+                <CheckBox x:Name="DesktopShortcutCheckBox"
+                          Margin="0,10,0,0"
+                          Content="Create Desktop shortcut (if applicable)" />
                 <TextBlock x:Name="SourceDetailsText"
                            Margin="0,8,0,0"
                            FontSize="12"

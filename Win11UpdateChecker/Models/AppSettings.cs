@@ -21,6 +21,7 @@ public sealed class AppSettings
     public bool AddPortableToUserPathByDefault { get; set; } = true;
     public bool AutoEnsurePortableInPathOnUpdate { get; set; } = true;
     public bool CreateStartMenuShortcutsForTools { get; set; } = true;
+    public bool CreateDesktopShortcutsForApps { get; set; } = true;
 
     // Exclusions folder — NEVER scanned for applications (useful for pinning older working versions)
     public string ExclusionsFolderPath { get; set; } = @"C:\Tools\Exclusions";

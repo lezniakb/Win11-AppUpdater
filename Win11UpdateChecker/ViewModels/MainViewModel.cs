@@ -244,6 +244,12 @@ public sealed class MainViewModel : ObservableObject
         set { Settings.CreateStartMenuShortcutsForTools = value; OnPropertyChanged(); }
     }
 
+    public bool CreateDesktopShortcutsForApps
+    {
+        get => Settings.CreateDesktopShortcutsForApps;
+        set { Settings.CreateDesktopShortcutsForApps = value; OnPropertyChanged(); }
+    }
+
     public string ExclusionsFolderPath
     {
         get => Settings.ExclusionsFolderPath;
@@ -1269,7 +1275,8 @@ public sealed class MainViewModel : ObservableObject
                 targetFolder,
                 AddToUserPath: !entry.IsSystemService && entry.IsPortable && Settings.AddPortableToUserPathByDefault,
                 UsePortableDirectDownload: useDirect,
-                CreateStartMenuShortcut: !entry.IsSystemService && entry.IsPortable && Settings.CreateStartMenuShortcutsForTools);
+                CreateStartMenuShortcut: !entry.IsSystemService && entry.IsPortable && Settings.CreateStartMenuShortcutsForTools,
+                CreateDesktopShortcut: !entry.IsSystemService && Settings.CreateDesktopShortcutsForApps);
 
             item.StatusMessage = "Downloading & installing...";
             var (ok, msg) = await _installerService.InstallAndPrepareAppAsync(req, line => Log("INFO", item.Name, line));
@@ -1950,6 +1957,7 @@ public sealed class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(AddPortableToUserPathByDefault));
         OnPropertyChanged(nameof(AutoEnsurePortableInPathOnUpdate));
         OnPropertyChanged(nameof(CreateStartMenuShortcutsForTools));
+        OnPropertyChanged(nameof(CreateDesktopShortcutsForApps));
         OnPropertyChanged(nameof(ExclusionsFolderPath));
         OnPropertyChanged(nameof(AskRestorePointBeforeDriverUpdates));
         OnPropertyChanged(nameof(AskRestorePointBeforeSystemAppUpdates));

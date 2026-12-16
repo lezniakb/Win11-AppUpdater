@@ -44,6 +44,7 @@ public partial class PrepareInstallDialog : Window
 
             AddToPathCheckBox.IsChecked = app.IsPortable && settings.AddPortableToUserPathByDefault;
             StartMenuShortcutCheckBox.IsChecked = app.IsPortable && settings.CreateStartMenuShortcutsForTools;
+            DesktopShortcutCheckBox.IsChecked = settings.CreateDesktopShortcutsForApps;
 
             // Hide folder picker if this is a standard non-portable winget installer
             if (!app.IsPortable && !string.IsNullOrWhiteSpace(app.WingetId))
@@ -119,7 +120,8 @@ public partial class PrepareInstallDialog : Window
             _app.IsPortable ? folder : string.Empty,
             AddToPathCheckBox.IsChecked == true,
             PortableRadio.IsChecked == true,
-            StartMenuShortcutCheckBox.IsChecked == true);
+            StartMenuShortcutCheckBox.IsChecked == true,
+            DesktopShortcutCheckBox.IsChecked == true);
 
         DialogResult = true;
         Close();

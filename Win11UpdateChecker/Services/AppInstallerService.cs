@@ -13,7 +13,8 @@ public sealed record InstallRequest(
     string TargetFolder,
     bool AddToUserPath,
     bool UsePortableDirectDownload,
-    bool CreateStartMenuShortcut = true);
+    bool CreateStartMenuShortcut = true,
+    bool CreateDesktopShortcut = true);
 
 public sealed class AppInstallerService
 {
@@ -84,6 +85,7 @@ public sealed class AppInstallerService
                     folder,
                     addToPath: app.IsPortable && settings.AutoEnsurePortableInPathOnUpdate,
                     createStartMenuShortcut: app.IsPortable && settings.CreateStartMenuShortcutsForTools,
+                    createDesktopShortcut: false, // don't recreate Desktop shortcuts on routine updates if user deleted them
                     onLog,
                     ct);
             }
@@ -190,7 +192,7 @@ public sealed class AppInstallerService
 
             if (request.UsePortableDirectDownload && !string.IsNullOrWhiteSpace(app.DirectDownloadUrl))
             {
-                return await DownloadAndDeployGitHubAssetAsync(app, request.TargetFolder, request.AddToUserPath, request.CreateStartMenuShortcut, onLog, ct);
+                return await DownloadAndDeployGitHubAssetAsync(app, request.TargetFolder, request.AddToUserPath, request.CreateStartMenuShortcut, request.CreateDesktopShortcut, onLog, ct);
             }
 
             // Prepare dedicated folder first ONLY for portable/custom-folder installs
@@ -217,6 +219,10 @@ public sealed class AppInstallerService
                         if (request.CreateStartMenuShortcut)
                             TryCreateStartMenuShortcut(app, request.TargetFolder, onLog);
                     }
+                    if (request.CreateDesktopShortcut && !app.IsSystemService)
+                    {
+                        TryCreateDesktopShortcut(app, request.TargetFolder, onLog);
+                    }
                     return (true, $"{app.Name} installed successfully.");
                 }
 
@@ -224,7 +230,7 @@ public sealed class AppInstallerService
                 if (!string.IsNullOrWhiteSpace(app.DirectDownloadUrl))
                 {
                     onLog?.Invoke("winget install returned non-zero; trying direct GitHub release download...");
-                    return await DownloadAndDeployGitHubAssetAsync(app, request.TargetFolder, request.AddToUserPath, request.CreateStartMenuShortcut, onLog, ct);
+                    return await DownloadAndDeployGitHubAssetAsync(app, request.TargetFolder, request.AddToUserPath, request.CreateStartMenuShortcut, request.CreateDesktopShortcut, onLog, ct);
                 }
 
                 return (false, $"winget install failed for {app.Name} ({app.WingetId}).\n\n{DiagnosticLogger.FormatProcessFailure("winget", $"install --id \"{app.WingetId}\" -e", res)}");
@@ -232,7 +238,7 @@ public sealed class AppInstallerService
 
             if (!string.IsNullOrWhiteSpace(app.DirectDownloadUrl))
             {
-                return await DownloadAndDeployGitHubAssetAsync(app, request.TargetFolder, request.AddToUserPath, request.CreateStartMenuShortcut, onLog, ct);
+                return await DownloadAndDeployGitHubAssetAsync(app, request.TargetFolder, request.AddToUserPath, request.CreateStartMenuShortcut, request.CreateDesktopShortcut, onLog, ct);
             }
 
             if (!string.IsNullOrWhiteSpace(app.HomepageUrl))
@@ -254,6 +260,7 @@ public sealed class AppInstallerService
         string targetFolder,
         bool addToPath,
         bool createStartMenuShortcut,
+        bool createDesktopShortcut,
         Action<string>? onLog,
         CancellationToken ct)
     {
@@ -285,6 +292,8 @@ public sealed class AppInstallerService
                 if (res.ExitCode is 0 or 3010)
                 {
                     var note = res.ExitCode == 3010 ? " (a reboot may be required to finalize)" : string.Empty;
+                    if (createDesktopShortcut && !app.IsSystemService)
+                        TryCreateDesktopShortcut(app, null, onLog);
                     onLog?.Invoke($"{app.Name} MSI installed successfully{note}.");
                     return (true, $"{app.Name} installed successfully via GitHub .msi release{note}.");
                 }
@@ -298,6 +307,8 @@ public sealed class AppInstallerService
                 var res = await ProcessRunner.RunAsync(tempFile, string.Empty, timeoutMs: 600_000, onOutputLine: onLog, cancellationToken: ct);
                 if (res.ExitCode == 0)
                 {
+                    if (createDesktopShortcut && !app.IsSystemService)
+                        TryCreateDesktopShortcut(app, null, onLog);
                     onLog?.Invoke($"{app.Name} setup installer completed cleanly.");
                     return (true, $"{app.Name} installed successfully via GitHub .exe installer.");
                 }
@@ -352,6 +363,11 @@ public sealed class AppInstallerService
             if (createStartMenuShortcut)
             {
                 TryCreateStartMenuShortcut(app, targetFolder, onLog);
+            }
+
+            if (createDesktopShortcut && !app.IsSystemService)
+            {
+                TryCreateDesktopShortcut(app, targetFolder, onLog);
             }
 
             app.InstallPath = pathEntry;
@@ -456,6 +472,135 @@ public sealed class AppInstallerService
             if (shellObj is not null && Marshal.IsComObject(shellObj))
                 Marshal.ReleaseComObject(shellObj);
         }
+    }
+
+    /// <summary>
+    /// Creates a Desktop shortcut (.lnk) for a newly installed application if a launchable .exe can be located
+    /// and a shortcut doesn't already exist on User Desktop or Public Desktop.
+    /// </summary>
+    public static void TryCreateDesktopShortcut(AppEntry app, string? preferredFolder, Action<string>? onLog = null)
+    {
+        if (app.IsSystemService) return;
+
+        object? shellObj = null;
+        try
+        {
+            var safeName = CatalogService.SanitizeFolderName(app.Name);
+            var userDesktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+            var publicDesktop = Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory);
+
+            var shortcutPath = Path.Combine(userDesktop, $"{safeName}.lnk");
+            var publicShortcutPath = Path.Combine(publicDesktop, $"{safeName}.lnk");
+
+            // Avoid duplicating shortcuts already created by the app's own MSI/EXE installer
+            if (File.Exists(shortcutPath) || File.Exists(publicShortcutPath) ||
+                DesktopAlreadyHasShortcutForApp(userDesktop, app.Name) ||
+                DesktopAlreadyHasShortcutForApp(publicDesktop, app.Name))
+            {
+                DiagnosticLogger.Debug("DesktopShortcut", $"Desktop shortcut already exists for '{app.Name}'; skipping duplicate.");
+                return;
+            }
+
+            var exePath = ResolveExecutableForDesktopShortcut(app, preferredFolder);
+            if (string.IsNullOrWhiteSpace(exePath) || !File.Exists(exePath))
+            {
+                DiagnosticLogger.Debug("DesktopShortcut", $"No launchable executable located for '{app.Name}'; skipping Desktop shortcut.");
+                return;
+            }
+
+            var shellType = Type.GetTypeFromProgID("WScript.Shell");
+            if (shellType is null) return;
+            shellObj = Activator.CreateInstance(shellType);
+            if (shellObj is null) return;
+
+            var shortcut = ComHelper.Invoke(shellObj, "CreateShortcut", shortcutPath);
+            if (shortcut is null) return;
+
+            ComHelper.SetProp(shortcut, "TargetPath", exePath);
+            ComHelper.SetProp(shortcut, "WorkingDirectory", Path.GetDirectoryName(exePath) ?? userDesktop);
+            ComHelper.SetProp(shortcut, "Description", string.IsNullOrWhiteSpace(app.Description) ? app.Name : app.Description);
+            ComHelper.SetProp(shortcut, "IconLocation", $"{exePath},0");
+            ComHelper.Invoke(shortcut, "Save");
+
+            onLog?.Invoke($"Created Desktop shortcut: '{shortcutPath}' → '{exePath}'.");
+        }
+        catch (Exception ex)
+        {
+            DiagnosticLogger.Warn("DesktopShortcut", $"Could not create Desktop shortcut for {app.Name}: {DiagnosticLogger.FormatException(ex)}");
+        }
+        finally
+        {
+            if (shellObj is not null && Marshal.IsComObject(shellObj))
+                Marshal.ReleaseComObject(shellObj);
+        }
+    }
+
+    private static bool DesktopAlreadyHasShortcutForApp(string desktopDir, string appName)
+    {
+        if (string.IsNullOrWhiteSpace(desktopDir) || !Directory.Exists(desktopDir)) return false;
+        try
+        {
+            var cleanApp = KnownAppsResolver.NormalizeAppName(appName);
+            if (cleanApp.Length < 3) return false;
+            return Directory.GetFiles(desktopDir, "*.lnk")
+                .Any(f => Path.GetFileNameWithoutExtension(f).Contains(cleanApp, StringComparison.OrdinalIgnoreCase));
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static string? ResolveExecutableForDesktopShortcut(AppEntry app, string? preferredFolder)
+    {
+        if (!string.IsNullOrWhiteSpace(preferredFolder) && Directory.Exists(preferredFolder))
+        {
+            var found = FindPrimaryExecutableForShortcut(app, preferredFolder);
+            if (!string.IsNullOrWhiteSpace(found)) return found;
+        }
+
+        if (!string.IsNullOrWhiteSpace(app.InstallPath) && Directory.Exists(app.InstallPath))
+        {
+            var found = FindPrimaryExecutableForShortcut(app, app.InstallPath);
+            if (!string.IsNullOrWhiteSpace(found)) return found;
+        }
+
+        var sig = KnownAppsResolver.FindSignature(app.Name);
+        if (sig?.KnownFolders is not null)
+        {
+            foreach (var kf in sig.KnownFolders)
+            {
+                if (!Directory.Exists(kf)) continue;
+                var found = FindPrimaryExecutableForShortcut(app, kf);
+                if (!string.IsNullOrWhiteSpace(found)) return found;
+            }
+        }
+
+        var pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        var pf86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+        var localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var folderName = string.IsNullOrWhiteSpace(app.DefaultFolderName) ? CatalogService.SanitizeFolderName(app.Name) : app.DefaultFolderName;
+
+        foreach (var dir in new[]
+        {
+            Path.Combine(pf, folderName),
+            Path.Combine(pf86, folderName),
+            Path.Combine(localApp, "Programs", folderName),
+            Path.Combine(localApp, folderName)
+        })
+        {
+            if (!Directory.Exists(dir)) continue;
+            var found = FindPrimaryExecutableForShortcut(app, dir);
+            if (!string.IsNullOrWhiteSpace(found)) return found;
+        }
+
+        if (!string.IsNullOrWhiteSpace(app.ExecutableName))
+        {
+            var inPath = ProcessRunner.FindExecutableInPath(app.ExecutableName);
+            if (!string.IsNullOrWhiteSpace(inPath)) return inPath;
+        }
+
+        return null;
     }
 
     private static string? FindPrimaryExecutableForShortcut(AppEntry app, string folder)
