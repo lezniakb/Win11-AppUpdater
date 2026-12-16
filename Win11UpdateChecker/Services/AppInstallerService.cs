@@ -95,7 +95,14 @@ public sealed class AppInstallerService
             {
                 var res = await _wingetService.UpgradePackageAsync(app.WingetId, onLog, ct);
                 if (res.ExitCode == 0)
+                {
+                    if (app.WingetId.Equals("IrfanSkiljan.IrfanView", StringComparison.OrdinalIgnoreCase))
+                    {
+                        onLog?.Invoke("Updating companion package: IrfanView 64-bit PlugIns (IrfanSkiljan.IrfanView.PlugIns)...");
+                        await _wingetService.InstallPackageAsync("IrfanSkiljan.IrfanView.PlugIns", null, onLog, ct);
+                    }
                     return (true, $"{app.Name} upgraded via winget.");
+                }
 
                 // 0x8A150014 = app was installed via external MSI/EXE not linked to winget ARP -> try `winget install --id` to upgrade in-place!
                 if (res.ExitCode == WingetService.ExitCodeNoAppFound)
@@ -246,12 +253,25 @@ public sealed class AppInstallerService
                             TryCreateDesktopShortcut(app, effectiveFolder, onLog);
                     }
 
+                    // Companion package: IrfanView 64-bit PlugIns installed automatically right after IrfanView!
+                    string companionNote = string.Empty;
+                    if (app.WingetId.Equals("IrfanSkiljan.IrfanView", StringComparison.OrdinalIgnoreCase))
+                    {
+                        onLog?.Invoke("Installing companion package: IrfanView 64-bit PlugIns (IrfanSkiljan.IrfanView.PlugIns)...");
+                        var plugRes = await _wingetService.InstallPackageAsync("IrfanSkiljan.IrfanView.PlugIns", effectiveFolder, onLog, ct);
+                        if (plugRes.ExitCode is not (0 or 3010 or WingetService.ExitCodeNoApplicableUpdate) && effectiveFolder is not null)
+                            plugRes = await _wingetService.InstallPackageAsync("IrfanSkiljan.IrfanView.PlugIns", customLocation: null, onLog, ct);
+                        companionNote = plugRes.ExitCode is 0 or 3010 or WingetService.ExitCodeNoApplicableUpdate
+                            ? " IrfanView 64-bit PlugIns installed too."
+                            : " (Note: IrfanView PlugIns returned a warning — check Activity Log.)";
+                    }
+
                     var locNote = effectiveFolder is not null
                         ? $" Installed into {effectiveFolder}."
                         : usedNativeFallback
                             ? " Installed natively (installer does not support custom folder)."
                             : string.Empty;
-                    return (true, $"{app.Name} installed successfully.{locNote}");
+                    return (true, $"{app.Name} installed successfully.{locNote}{companionNote}");
                 }
 
                 // Fallback to direct download if winget failed and direct URL exists

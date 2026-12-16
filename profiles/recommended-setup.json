@@ -380,10 +380,11 @@
   },
   {
     "Id": "irfanview",
-    "Name": "IrfanView",
+    "Name": "IrfanView 64-bit (with PlugIns)",
     "Category": "Video & Encoding",
-    "Description": "Fast, lightweight image viewer and converter.",
+    "Description": "Fast, lightweight 64-bit image viewer and converter with official 64-bit PlugIns pack.",
     "WingetId": "IrfanSkiljan.IrfanView",
+    "ExecutableName": "i_view64.exe",
     "RegistryMatchName": "IrfanView",
     "HomepageUrl": "https://www.irfanview.com/",
     "IsPortable": false,
@@ -591,13 +592,15 @@
     "Name": "WinCDEmu",
     "Category": "Utilities",
     "Description": "Open-source CD/DVD/BD ISO image mounter.",
+    "WingetId": "Sysprogs.WinCDEmu",
     "GithubRepo": "sysprogs/WinCDEmu",
+    "ExecutableName": "vmnt.exe",
     "RegistryMatchName": "WinCDEmu",
     "HomepageUrl": "https://wincdemu.sysprogs.org/",
     "IsPortable": false,
     "IsSystemCritical": false,
     "DefaultFolderName": "WinCDEmu",
-    "PreferredMethod": 4
+    "PreferredMethod": 0
   },
   {
     "Id": "filezilla",
