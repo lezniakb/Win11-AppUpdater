@@ -1169,5 +1169,20 @@
     "IsSystemCritical": false,
     "DefaultFolderName": "BloodbornePC",
     "PreferredMethod": 2
+  },
+  {
+    "Id": "im-vodka",
+    "Name": "VODKA (Xbox Series Compatibility Layer)",
+    "Category": "Gaming & Launchers",
+    "Description": "High-performance Windows x64 D3D12 Xbox Series (GDK) compatibility layer and desktop launcher (requires your own game files; deploys to C:\\Tools\\VODKA).",
+    "GithubRepo": "skuza-oss/vodka",
+    "GithubAssetPattern": ".zip",
+    "ExecutableName": "vodka-launcher.exe",
+    "RegistryMatchName": "VODKA",
+    "HomepageUrl": "https://github.com/skuza-oss/vodka",
+    "IsPortable": true,
+    "IsSystemCritical": false,
+    "DefaultFolderName": "VODKA",
+    "PreferredMethod": 2
   }
 ]
