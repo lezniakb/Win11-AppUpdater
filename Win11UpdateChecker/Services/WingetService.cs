@@ -10,6 +10,7 @@ public sealed class WingetService
     public const int ExitCodeNoAppFound = -1978335212;        // 0x8A150014
     public const int ExitCodeNoApplicableUpdate = -1978335189; // 0x8A15002B
     public const int ExitCodeInstallFailed = -1978335226;      // 0x8A150006
+    public const int ExitCodeAdminNotPermittedUserScope = -1978335107; // 0x8A15007D
 
     public bool IsAvailable => ProcessRunner.FindExecutableInPath("winget") is not null;
 
@@ -182,12 +183,16 @@ public sealed class WingetService
         string wingetId,
         string? customLocation = null,
         Action<string>? onLog = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        string? scope = null)
     {
         var locationArg = !string.IsNullOrWhiteSpace(customLocation)
             ? $" --location \"{customLocation}\""
             : string.Empty;
-        var args = $"install --id \"{wingetId}\" -e{locationArg} --accept-package-agreements --accept-source-agreements --disable-interactivity";
+        var scopeArg = !string.IsNullOrWhiteSpace(scope)
+            ? $" --scope {scope}"
+            : string.Empty;
+        var args = $"install --id \"{wingetId}\" -e{locationArg}{scopeArg} --accept-package-agreements --accept-source-agreements --disable-interactivity";
         onLog?.Invoke($"Running: winget {args}");
         return await ProcessRunner.RunAsync("winget", args, timeoutMs: 600_000, onOutputLine: onLog, cancellationToken: ct);
     }
@@ -216,8 +221,10 @@ public sealed class WingetService
         var lines = cleaned.Split('\n')
             .Select(l =>
             {
-                var idx = l.LastIndexOf('\r');
-                return (idx >= 0 ? l[(idx + 1)..] : l).TrimEnd();
+                // Strip trailing Windows CRLF '\r' FIRST, then take content after any embedded spinner '\r'!
+                var noTrailingCr = l.TrimEnd('\r');
+                var idx = noTrailingCr.LastIndexOf('\r');
+                return (idx >= 0 ? noTrailingCr[(idx + 1)..] : noTrailingCr).TrimEnd();
             })
             .ToList();
 

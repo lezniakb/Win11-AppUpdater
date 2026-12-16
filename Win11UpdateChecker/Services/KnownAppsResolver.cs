@@ -95,7 +95,7 @@ public static class KnownAppsResolver
         // Additional power-user tools
         new("dlss swapper", "beeradmoore.dlss-swapper", "beeradmoore/dlss-swapper", null, "DLSS Swapper.exe", null, "https://github.com/beeradmoore/dlss-swapper", "Gaming"),
         new("staxrip", null, "staxrip/staxrip", null, "StaxRip.exe", null, "https://github.com/staxrip/staxrip", "Video & Encoding", IsPortable: true),
-        new("openrgb", "CalcProgrammer1.OpenRGB", null, null, "OpenRGB.exe", null, "https://openrgb.org/", "System Monitoring", new[] { @"C:\Program Files\OpenRGB" }),
+        new("openrgb", "OpenRGB.OpenRGB", null, null, "OpenRGB.exe", null, "https://openrgb.org/", "System Monitoring", new[] { @"C:\Program Files\OpenRGB" }),
         new("bulk crap uninstaller", "Klocman.BulkCrapUninstaller", "Klocman/Bulk-Crap-Uninstaller", null, "BCUninstaller.exe", null, "https://www.bcuninstaller.com/", "Utilities", new[] { @"C:\Program Files\BCUninstaller" }),
         new("bcuninstaller", "Klocman.BulkCrapUninstaller", "Klocman/Bulk-Crap-Uninstaller", null, "BCUninstaller.exe", null, "https://www.bcuninstaller.com/", "Utilities", new[] { @"C:\Program Files\BCUninstaller" }),
         new("nvidia app", null, null, null, null, null, "https://www.nvidia.com/en-us/software/nvidia-app/", "GPU Monitoring"),

@@ -771,7 +771,7 @@
     "Name": "OpenRGB",
     "Category": "System Monitoring",
     "Description": "Open-source unified RGB lighting control replacing bloated vendor suites.",
-    "WingetId": "CalcProgrammer1.OpenRGB",
+    "WingetId": "OpenRGB.OpenRGB",
     "ExecutableName": "OpenRGB.exe",
     "RegistryMatchName": "OpenRGB",
     "HomepageUrl": "https://openrgb.org/",

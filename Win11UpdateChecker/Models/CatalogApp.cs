@@ -25,6 +25,7 @@ public sealed class CatalogApp : ObservableObject
     public string? RegistryMatchName { get; set; }
     public string? HomepageUrl { get; set; }
     public string? RepositoryUrl { get; set; }
+    public string? DirectDownloadUrl { get; set; }
     public bool IsPortable { get; set; }
     public bool IsSystemCritical { get; set; }
     public bool IsSystemService { get; set; }

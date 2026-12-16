@@ -265,6 +265,43 @@ public sealed class AppInstallerService
                             onLog?.Invoke($"Downloading {app.Name} directly from GitHub Releases...");
                             return await DownloadAndDeployGitHubAssetAsync(app, request.TargetFolder, request.AddToUserPath, request.CreateStartMenuShortcut, request.CreateDesktopShortcut, onLog, ct);
                         }
+
+                        if (!string.IsNullOrWhiteSpace(app.HomepageUrl))
+                        {
+                            TryDeleteEmptyDirectory(request.TargetFolder, folderCreatedNow);
+                            ProcessRunner.OpenUrl(app.HomepageUrl);
+                            return (true, $"{app.Name} is not currently hosted in winget (0x8A150014). Opened its official download page:\n{app.HomepageUrl}");
+                        }
+                    }
+                }
+                else if (res.ExitCode == WingetService.ExitCodeAdminNotPermittedUserScope)
+                {
+                    onLog?.Invoke($"winget blocked user-scope package '{app.WingetId}' in Administrator context (0x8A15007D). Trying direct download or machine scope...");
+
+                    // 1. Prefer direct ZIP / GitHub release download if available (works cleanly as Admin into C:\Tools!)
+                    if (string.IsNullOrWhiteSpace(app.DirectDownloadUrl) && !string.IsNullOrWhiteSpace(app.GithubRepo) && _versionCheckService is not null)
+                        await _versionCheckService.ResolveGitHubAssetDownloadUrlAsync(app, settings ?? new AppSettings(), ct);
+
+                    if (!string.IsNullOrWhiteSpace(app.DirectDownloadUrl))
+                    {
+                        onLog?.Invoke($"Deploying {app.Name} directly into {request.TargetFolder}...");
+                        return await DownloadAndDeployGitHubAssetAsync(app, request.TargetFolder, request.AddToUserPath, request.CreateStartMenuShortcut, request.CreateDesktopShortcut, onLog, ct);
+                    }
+
+                    // 2. Retry winget with explicit --scope machine
+                    res = await _wingetService.InstallPackageAsync(app.WingetId, customLocation: customLoc, onLog: onLog, ct: ct, scope: "machine");
+                    if (res.ExitCode is not (0 or 3010 or WingetService.ExitCodeNoApplicableUpdate) && !string.IsNullOrWhiteSpace(customLoc))
+                    {
+                        TryDeleteEmptyDirectory(customLoc, folderCreatedNow);
+                        res = await _wingetService.InstallPackageAsync(app.WingetId, customLocation: null, onLog: onLog, ct: ct, scope: "machine");
+                        usedNativeFallback = true;
+                    }
+
+                    if (res.ExitCode is not (0 or 3010 or WingetService.ExitCodeNoApplicableUpdate) && !string.IsNullOrWhiteSpace(app.HomepageUrl))
+                    {
+                        TryDeleteEmptyDirectory(request.TargetFolder, folderCreatedNow);
+                        ProcessRunner.OpenUrl(app.HomepageUrl);
+                        return (true, $"{app.Name} is a user-scope-only winget/Store package that Windows blocks from elevated Administrator prompts (0x8A15007D). Opened its official download page:\n{app.HomepageUrl}");
                     }
                 }
                 else if (res.ExitCode is not (0 or 3010 or WingetService.ExitCodeNoApplicableUpdate) && !string.IsNullOrWhiteSpace(customLoc))
