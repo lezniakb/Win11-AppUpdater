@@ -33,6 +33,11 @@ public sealed class MainViewModel : ObservableObject
 
     private int _selectedTabIndex;
     private bool _isBusy;
+    private bool _isProgressVisible;
+    private bool _isProgressIndeterminate = true;
+    private double _progressValue;
+    private string _progressStepText = string.Empty;
+    private string _liveOutputLine = string.Empty;
     private string _statusMessage = "Ready";
     private string _lastScanSummary = "Not scanned yet";
     private string _latestRestorePointSummary = "Checking...";
@@ -99,7 +104,7 @@ public sealed class MainViewModel : ObservableObject
 
     public string[] AllCategories => CatalogService.Categories;
     public string[] RuntimeCategories => RuntimeCatalogService.Categories;
-    public string[] AppStatusFilters { get; } = { "All Statuses", "Update Available", "Not Installed", "Up to Date", "Manual Check", "Error" };
+    public string[] AppStatusFilters { get; } = { "All Statuses", "Update Available", "Pinned", "Not Installed", "Up to Date", "Manual Check", "Error" };
     public AppThemeMode[] ThemeModes { get; } = { AppThemeMode.Dark, AppThemeMode.Light, AppThemeMode.System };
 
     public bool IsAdministrator { get; }
@@ -126,6 +131,11 @@ public sealed class MainViewModel : ObservableObject
     }
 
     public bool IsBusy { get => _isBusy; set => SetProperty(ref _isBusy, value); }
+    public bool IsProgressVisible { get => _isProgressVisible; set => SetProperty(ref _isProgressVisible, value); }
+    public bool IsProgressIndeterminate { get => _isProgressIndeterminate; set => SetProperty(ref _isProgressIndeterminate, value); }
+    public double ProgressValue { get => _progressValue; set => SetProperty(ref _progressValue, value); }
+    public string ProgressStepText { get => _progressStepText; set => SetProperty(ref _progressStepText, value); }
+    public string LiveOutputLine { get => _liveOutputLine; set => SetProperty(ref _liveOutputLine, value); }
     public string StatusMessage { get => _statusMessage; set => SetProperty(ref _statusMessage, value); }
     public string LastScanSummary { get => _lastScanSummary; set => SetProperty(ref _lastScanSummary, value); }
     public string LatestRestorePointSummary { get => _latestRestorePointSummary; set => SetProperty(ref _latestRestorePointSummary, value); }
@@ -279,6 +289,12 @@ public sealed class MainViewModel : ObservableObject
         set { Settings.CreateDesktopShortcutsForApps = value; OnPropertyChanged(); }
     }
 
+    public bool AutoBackupPortableBeforeUpdate
+    {
+        get => Settings.AutoBackupPortableBeforeUpdate;
+        set { Settings.AutoBackupPortableBeforeUpdate = value; OnPropertyChanged(); }
+    }
+
     public string ExclusionsFolderPath
     {
         get => Settings.ExclusionsFolderPath;
@@ -415,6 +431,7 @@ public sealed class MainViewModel : ObservableObject
     public RelayCommand AddExtraExcludedFolderCommand { get; }
     public RelayCommand RemoveExtraExcludedFolderCommand { get; }
     public RelayCommand OpenConfigFolderCommand { get; }
+    public RelayCommand OpenBackupsFolderCommand { get; }
     public RelayCommand ExportSettingsCommand { get; }
     public RelayCommand ImportSettingsCommand { get; }
     public RelayCommand ResetSettingsCommand { get; }
@@ -441,6 +458,10 @@ public sealed class MainViewModel : ObservableObject
 
     // Per-row commands
     public AsyncRelayCommand AppPrimaryActionCommand { get; }
+    public RelayCommand TogglePinAppCommand { get; }
+    public RelayCommand SkipAppVersionCommand { get; }
+    public AsyncRelayCommand RollbackAppCommand { get; }
+    public AsyncRelayCommand UninstallAppCommand { get; }
     public RelayCommand AddAppToPathCommand { get; }
     public RelayCommand OpenAppFolderCommand { get; }
     public RelayCommand OpenAppReleaseCommand { get; }
@@ -555,6 +576,12 @@ public sealed class MainViewModel : ObservableObject
         AddExtraExcludedFolderCommand = new RelayCommand(AddExtraExcludedFolder);
         RemoveExtraExcludedFolderCommand = new RelayCommand(RemoveExtraExcludedFolder);
         OpenConfigFolderCommand = new RelayCommand(() => ProcessRunner.OpenFolder(_settingsService.ConfigDirectory));
+        OpenBackupsFolderCommand = new RelayCommand(() =>
+        {
+            var dir = AppInstallerService.GetBackupsRoot(Settings);
+            Directory.CreateDirectory(dir);
+            ProcessRunner.OpenFolder(dir);
+        });
         ExportSettingsCommand = new RelayCommand(ExportSettings);
         ImportSettingsCommand = new RelayCommand(ImportSettings);
         ResetSettingsCommand = new RelayCommand(ResetSettings);
@@ -578,6 +605,10 @@ public sealed class MainViewModel : ObservableObject
         CopyShortSystemInfoCommand = new RelayCommand(CopyShortSystemInfoToClipboard);
 
         AppPrimaryActionCommand = new AsyncRelayCommand(async p => { if (p is AppEntry app) await HandleAppPrimaryActionAsync(app); });
+        TogglePinAppCommand = new RelayCommand(p => { if (p is AppEntry app) TogglePinApp(app); });
+        SkipAppVersionCommand = new RelayCommand(p => { if (p is AppEntry app) SkipCurrentAppVersion(app); });
+        RollbackAppCommand = new AsyncRelayCommand(async p => { if (p is AppEntry app) await RollbackPortableAppAsync(app); });
+        UninstallAppCommand = new AsyncRelayCommand(async p => { if (p is AppEntry app) await UninstallMonitoredAppAsync(app); });
         AddAppToPathCommand = new RelayCommand(p => { if (p is AppEntry app) EnsureAppInUserPath(app); });
         OpenAppFolderCommand = new RelayCommand(p => { if (p is AppEntry app) ProcessRunner.OpenFolder(app.InstallPath); });
         OpenAppReleaseCommand = new RelayCommand(p => { if (p is AppEntry app) ProcessRunner.OpenUrl(app.ReleaseNotesUrl ?? app.HomepageUrl); });
@@ -612,6 +643,7 @@ public sealed class MainViewModel : ObservableObject
         var list = new List<string>();
         if (!string.IsNullOrWhiteSpace(Settings.ExclusionsFolderPath))
             list.Add(Settings.ExclusionsFolderPath);
+        list.Add(AppInstallerService.GetBackupsRoot(Settings));
         foreach (var f in ExtraExcludedFolders)
         {
             if (!string.IsNullOrWhiteSpace(f))
@@ -659,9 +691,113 @@ public sealed class MainViewModel : ObservableObject
         foreach (var rt in _runtimeCatalogService.GetCatalog())
             RuntimeLibraries.Add(rt);
 
+        foreach (var app in MonitoredApps)
+            RefreshAppPinAndBackupState(app);
+
         RebuildRecommendedApps();
         SyncCatalogState();
         NotifyCountersChanged();
+    }
+
+    private void RefreshAppPinAndBackupState(AppEntry app)
+    {
+        app.IsPinned = Settings.PinnedAppIds.Contains(app.Id, StringComparer.OrdinalIgnoreCase);
+        app.SkippedVersion = Settings.SkippedAppVersions.TryGetValue(app.Id, out var skipped) ? skipped : null;
+
+        if (app.IsPortable)
+        {
+            var latestBackup = AppInstallerService.GetLatestBackupForApp(app, Settings);
+            app.HasRollbackBackup = latestBackup is not null;
+            app.LatestBackupLabel = latestBackup is not null
+                ? $"1-Click Rollback to v{latestBackup.Value.VersionLabel} (saved {latestBackup.Value.CreatedAt:yyyy-MM-dd HH:mm})"
+                : null;
+        }
+        else
+        {
+            app.HasRollbackBackup = false;
+            app.LatestBackupLabel = null;
+        }
+    }
+
+    // ==================== LIVE PROGRESS BAR & STREAMING FEEDBACK ====================
+
+    private void BeginOperationProgress(string stepText, bool indeterminate = true)
+    {
+        RunOnUi(() =>
+        {
+            IsProgressVisible = true;
+            IsProgressIndeterminate = indeterminate;
+            ProgressValue = indeterminate ? 0 : 2;
+            ProgressStepText = stepText;
+            LiveOutputLine = string.Empty;
+        });
+    }
+
+    private void ReportStepProgress(int currentStep, int totalSteps, string stepText)
+    {
+        RunOnUi(() =>
+        {
+            IsProgressVisible = true;
+            if (totalSteps > 0)
+            {
+                IsProgressIndeterminate = false;
+                ProgressValue = Math.Clamp((currentStep * 100.0) / totalSteps, 0, 100);
+                ProgressStepText = $"Step {Math.Min(currentStep, totalSteps)} of {totalSteps} · {stepText}";
+            }
+            else
+            {
+                IsProgressIndeterminate = true;
+                ProgressStepText = stepText;
+            }
+            StatusMessage = stepText;
+        });
+    }
+
+    private void ReportLiveLine(string source, string rawLine, bool updateSingleItemProgress = true)
+    {
+        // Always write FULL raw output to the persistent on-disk diagnostic log & Activity Log drawer!
+        Log("INFO", source, rawLine);
+
+        if (string.IsNullOrWhiteSpace(rawLine)) return;
+        // Strip ANSI escapes and progress bar glyph noise for clean single-line live feedback
+        var clean = System.Text.RegularExpressions.Regex.Replace(rawLine, @"\x1B\[[0-9;]*[A-Za-z]", string.Empty).Trim();
+        if (clean.Length < 2 || clean.All(c => c is '-' or '\\' or '/' or '|' or '█' or '▒' or '░' or ' '))
+            return;
+
+        RunOnUi(() =>
+        {
+            LiveOutputLine = clean.Length > 140 ? clean[..140] + "…" : clean;
+            if (updateSingleItemProgress)
+            {
+                var pctMatch = System.Text.RegularExpressions.Regex.Match(clean, @"\b(\d{1,3})\s*%");
+                if (pctMatch.Success && int.TryParse(pctMatch.Groups[1].Value, out int pct) && pct is >= 0 and <= 100)
+                {
+                    IsProgressIndeterminate = false;
+                    ProgressValue = pct;
+                }
+            }
+        });
+    }
+
+    private void EndOperationProgress()
+    {
+        RunOnUi(() =>
+        {
+            IsProgressVisible = false;
+            IsProgressIndeterminate = true;
+            ProgressValue = 0;
+            ProgressStepText = string.Empty;
+            LiveOutputLine = string.Empty;
+        });
+    }
+
+    private static void RunOnUi(Action action)
+    {
+        var dispatcher = System.Windows.Application.Current?.Dispatcher;
+        if (dispatcher is null || dispatcher.CheckAccess())
+            action();
+        else
+            dispatcher.BeginInvoke(action);
     }
 
     private bool IsRecommendedRemoved(string? id, string? name)
@@ -996,6 +1132,7 @@ public sealed class MainViewModel : ObservableObject
 
         try
         {
+            BeginOperationProgress("Scanning Registry, portable folders, and winget...", indeterminate: true);
             StatusMessage = "Scanning Registry, portable folders, and winget...";
             Log("INFO", "Apps", "Starting hybrid application scan (Registry + Portable Folders + winget + GitHub Releases)...");
 
@@ -1042,7 +1179,9 @@ public sealed class MainViewModel : ObservableObject
                 }
             }
 
-            StatusMessage = $"Checking latest versions for {MonitoredApps.Count} applications...";
+            int totalApps = MonitoredApps.Count;
+            int checkedCount = 0;
+            ReportStepProgress(0, totalApps, $"Checking latest versions for {totalApps} applications...");
             using var sem = new SemaphoreSlim(Math.Max(1, Settings.MaxConcurrentChecks));
 
             var tasks = MonitoredApps.Select(async app =>
@@ -1050,8 +1189,12 @@ public sealed class MainViewModel : ObservableObject
                 await sem.WaitAsync(ct);
                 try
                 {
+                    RefreshAppPinAndBackupState(app);
                     await _discoveryService.DetectLocalInstallationAsync(app, _cachedRegistryApps, scanFolders, wingetInstalledMap, excludedFolders, ct);
                     await _versionCheckService.CheckLatestVersionAsync(app, Settings, wingetUpgrades, msg => Log("WARN", "VersionCheck", msg), ct);
+                    RefreshAppPinAndBackupState(app);
+                    int doneNow = Interlocked.Increment(ref checkedCount);
+                    ReportStepProgress(doneNow, totalApps, $"Checked {app.Name} ({doneNow}/{totalApps})");
                 }
                 finally
                 {
@@ -1086,6 +1229,7 @@ public sealed class MainViewModel : ObservableObject
         }
         finally
         {
+            EndOperationProgress();
             IsBusy = false;
             _activeScanCts?.Dispose();
             _activeScanCts = null;
@@ -1101,10 +1245,11 @@ public sealed class MainViewModel : ObservableObject
 
         try
         {
+            BeginOperationProgress("Scanning hardware drivers, WUA catalog, and GPU vendor feeds...", indeterminate: true);
             StatusMessage = "Scanning all hardware drivers (WMI + Registry), WUA Driver catalog, and GPU vendor feeds...";
             Log("INFO", "Drivers", "Starting full hardware & driver update scan...");
 
-            var list = await _driverScannerService.ScanDriversAsync(Settings, msg => Log("INFO", "Drivers", msg), ct);
+            var list = await _driverScannerService.ScanDriversAsync(Settings, msg => ReportLiveLine("Drivers", msg, updateSingleItemProgress: false), ct);
 
             Drivers.Clear();
             foreach (var d in list)
@@ -1135,6 +1280,7 @@ public sealed class MainViewModel : ObservableObject
         }
         finally
         {
+            EndOperationProgress();
             IsBusy = false;
             _activeScanCts?.Dispose();
             _activeScanCts = null;
@@ -1222,6 +1368,13 @@ public sealed class MainViewModel : ObservableObject
             return;
         }
 
+        // Case 0b: Pinned or Skipped app -> clicking Unpin restores normal update status immediately
+        if (app.Status == AppUpdateStatus.Pinned)
+        {
+            TogglePinApp(app);
+            return;
+        }
+
         // Case 1: Not Installed or lacks a dedicated folder -> require explicit user acceptance in PrepareInstallDialog!
         if (app.Status == AppUpdateStatus.NotInstalled || (app.IsPortable && string.IsNullOrWhiteSpace(app.InstallPath)))
         {
@@ -1235,8 +1388,19 @@ public sealed class MainViewModel : ObservableObject
             if (!PromptRestorePointIfConfigured(app.Name, isDriver: false, isSystemCritical: app.IsSystemCritical))
                 return;
 
+            BeginOperationProgress($"Installing {app.Name}...", indeterminate: true);
             StatusMessage = $"Installing {app.Name} into {dlg.ResultRequest.TargetFolder}...";
-            var (ok, msg) = await _installerService.InstallAndPrepareAppAsync(dlg.ResultRequest, line => Log("INFO", app.Name, line));
+            (bool ok, string msg) installResult;
+            try
+            {
+                installResult = await _installerService.InstallAndPrepareAppAsync(dlg.ResultRequest, line => ReportLiveLine(app.Name, line));
+            }
+            finally
+            {
+                EndOperationProgress();
+            }
+
+            var (ok, msg) = installResult;
             StatusMessage = msg;
             Log(ok ? "INFO" : "ERROR", "Install", msg);
 
@@ -1254,9 +1418,20 @@ public sealed class MainViewModel : ObservableObject
         if (!PromptRestorePointIfConfigured(app.Name, isDriver: false, isSystemCritical: app.IsSystemCritical))
             return;
 
+        BeginOperationProgress($"Updating {app.Name}...", indeterminate: true);
         StatusMessage = $"Updating {app.Name}...";
         var oldVersion = app.InstalledVersion;
-        var (updOk, updMsg) = await _installerService.UpdateExistingAppAsync(app, Settings, line => Log("INFO", app.Name, line));
+        (bool updOk, string updMsg) updateResult;
+        try
+        {
+            updateResult = await _installerService.UpdateExistingAppAsync(app, Settings, line => ReportLiveLine(app.Name, line));
+        }
+        finally
+        {
+            EndOperationProgress();
+        }
+
+        var (updOk, updMsg) = updateResult;
         Log(updOk ? "INFO" : "ERROR", "Update", updMsg);
 
         // Immediately verify & refresh ONLY this one app's version in-place (NEVER refreshes the full list!)
@@ -1267,13 +1442,160 @@ public sealed class MainViewModel : ObservableObject
 
         if (updOk)
         {
-            var verifySummary = $"{updMsg}\n\nDetected version: {oldVersion ?? "Unknown"} → {app.DisplayInstalledVersion} ({app.StatusLabel})";
+            var backupTip = app.HasRollbackBackup ? $"\n\n{app.LatestBackupLabel} is ready if you ever need to revert." : string.Empty;
+            var verifySummary = $"{updMsg}\n\nDetected version: {oldVersion ?? "Unknown"} → {app.DisplayInstalledVersion} ({app.StatusLabel}){backupTip}";
             System.Windows.MessageBox.Show(OwnerWindow, verifySummary, "Update Verification", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         else
         {
             ShowErrorDialog($"Update Failed: {app.Name}", $"Failed to update {app.Name} (current: {app.DisplayInstalledVersion}).", updMsg);
         }
+    }
+
+    private void TogglePinApp(AppEntry app)
+    {
+        bool wasPinnedOrSkipped = app.IsPinned || !string.IsNullOrWhiteSpace(app.SkippedVersion);
+        if (wasPinnedOrSkipped)
+        {
+            Settings.PinnedAppIds.RemoveAll(id => id.Equals(app.Id, StringComparison.OrdinalIgnoreCase));
+            Settings.SkippedAppVersions.Remove(app.Id);
+            app.IsPinned = false;
+            app.SkippedVersion = null;
+            _settingsService.Save(Settings);
+
+            if (!string.IsNullOrWhiteSpace(app.InstalledVersion) && !string.IsNullOrWhiteSpace(app.LatestVersion) &&
+                VersionCheckService.CompareVersions(app.LatestVersion, app.InstalledVersion) > 0)
+            {
+                app.Status = AppUpdateStatus.UpdateAvailable;
+                app.StatusDetail = $"Unpinned — update available: {app.InstalledVersion} → {app.LatestVersion}";
+            }
+            else if (!string.IsNullOrWhiteSpace(app.InstalledVersion))
+            {
+                app.Status = AppUpdateStatus.UpToDate;
+                app.StatusDetail = "Unpinned — up to date.";
+            }
+
+            StatusMessage = $"Unpinned '{app.Name}' — updates will now be shown normally.";
+        }
+        else
+        {
+            if (!Settings.PinnedAppIds.Contains(app.Id, StringComparer.OrdinalIgnoreCase))
+                Settings.PinnedAppIds.Add(app.Id);
+            Settings.SkippedAppVersions.Remove(app.Id);
+            app.IsPinned = true;
+            app.SkippedVersion = null;
+            _settingsService.Save(Settings);
+
+            if (app.Status != AppUpdateStatus.NotInstalled)
+            {
+                app.Status = AppUpdateStatus.Pinned;
+                app.StatusDetail = $"Pinned at {app.DisplayInstalledVersion} (excluded from Update All).";
+            }
+
+            StatusMessage = $"Pinned '{app.Name}' at {app.DisplayInstalledVersion} — excluded from Update All.";
+        }
+
+        ActionableAppsView.Refresh();
+        NotifyCountersChanged();
+        Log("INFO", "Pin", StatusMessage);
+    }
+
+    private void SkipCurrentAppVersion(AppEntry app)
+    {
+        if (string.IsNullOrWhiteSpace(app.LatestVersion)) return;
+
+        Settings.SkippedAppVersions[app.Id] = app.LatestVersion;
+        app.SkippedVersion = app.LatestVersion;
+        app.Status = AppUpdateStatus.Pinned;
+        app.StatusDetail = $"Skipped v{app.LatestVersion} — will notify when a newer release ships.";
+        _settingsService.Save(Settings);
+
+        ActionableAppsView.Refresh();
+        NotifyCountersChanged();
+        StatusMessage = $"Skipped {app.Name} v{app.LatestVersion} — you'll only be notified on a newer version.";
+        Log("INFO", "Pin", StatusMessage);
+    }
+
+    private async Task RollbackPortableAppAsync(AppEntry app)
+    {
+        if (app.IsBusy) return;
+        var backup = AppInstallerService.GetLatestBackupForApp(app, Settings);
+        if (backup is null)
+        {
+            System.Windows.MessageBox.Show(OwnerWindow, $"No saved rollback backup exists for {app.Name} in {AppInstallerService.GetBackupsRoot(Settings)}.", "No Backup Found", MessageBoxButton.OK, MessageBoxImage.Information);
+            RefreshAppPinAndBackupState(app);
+            return;
+        }
+
+        var confirm = System.Windows.MessageBox.Show(
+            OwnerWindow,
+            $"Roll back '{app.Name}' to previous backup?\n\nBackup version: v{backup.Value.VersionLabel}\nSaved on: {backup.Value.CreatedAt:yyyy-MM-dd HH:mm}\nTarget folder: {app.DisplayInstallPath}\n\nMake sure {app.Name} is closed first. Proceed?",
+            "Confirm 1-Click Portable Rollback",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question);
+
+        if (confirm != MessageBoxResult.Yes) return;
+
+        BeginOperationProgress($"Rolling back {app.Name} to v{backup.Value.VersionLabel}...", indeterminate: true);
+        (bool ok, string msg) res;
+        try
+        {
+            res = await _installerService.RollbackPortableAppAsync(app, Settings, line => ReportLiveLine(app.Name, line));
+        }
+        finally
+        {
+            EndOperationProgress();
+        }
+
+        Log(res.ok ? "INFO" : "ERROR", "Rollback", res.msg);
+        await RescanSingleAppInPlaceAsync(app);
+        StatusMessage = res.ok ? $"Rolled back {app.Name} → {app.DisplayInstalledVersion}." : $"Rollback failed for {app.Name}.";
+
+        if (res.ok)
+            System.Windows.MessageBox.Show(OwnerWindow, $"{res.msg}\n\nDetected version: {app.DisplayInstalledVersion}\nTip: Click 📌 Pin if you want to stay on this version.", "Rollback Complete", MessageBoxButton.OK, MessageBoxImage.Information);
+        else
+            ShowErrorDialog($"Rollback Failed: {app.Name}", $"Could not roll back {app.Name}.", res.msg);
+    }
+
+    private async Task UninstallMonitoredAppAsync(AppEntry app)
+    {
+        if (app.IsBusy) return;
+
+        var cleanupList = new List<string>();
+        if (!app.IsPortable && !string.IsNullOrWhiteSpace(app.WingetId) && !KnownAppsResolver.IsSyntheticWingetId(app.WingetId))
+            cleanupList.Add($"• Run winget silent uninstall ({app.WingetId})");
+        if (!string.IsNullOrWhiteSpace(app.InstallPath))
+            cleanupList.Add($"• Remove portable / C:\\Tools folder (if inside C:\\Tools) & User PATH entries for '{app.InstallPath}'");
+        cleanupList.Add("• Remove matching Start Menu Programs shortcut & Desktop shortcut");
+
+        var confirm = System.Windows.MessageBox.Show(
+            OwnerWindow,
+            $"Cleanly uninstall '{app.Name}' ({app.DisplayInstalledVersion}) from your PC?\n\nActions:\n{string.Join("\n", cleanupList)}\n\nMake sure {app.Name} is closed before continuing.",
+            "Confirm Clean Uninstall",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Warning);
+
+        if (confirm != MessageBoxResult.Yes) return;
+
+        BeginOperationProgress($"Cleanly uninstalling {app.Name}...", indeterminate: true);
+        (bool ok, string msg) res;
+        try
+        {
+            res = await _installerService.UninstallAppAsync(app, Settings, line => ReportLiveLine(app.Name, line));
+        }
+        finally
+        {
+            EndOperationProgress();
+        }
+
+        Log(res.ok ? "INFO" : "ERROR", "Uninstall", res.msg);
+        await RescanSingleAppInPlaceAsync(app);
+        StatusMessage = res.ok ? $"{app.Name} cleanly uninstalled (PATH & shortcuts cleaned)." : $"Uninstall issue for {app.Name}.";
+
+        if (res.ok)
+            System.Windows.MessageBox.Show(OwnerWindow, res.msg, "Clean Uninstall Complete", MessageBoxButton.OK, MessageBoxImage.Information);
+        else
+            ShowErrorDialog($"Uninstall Failed: {app.Name}", $"Could not completely uninstall {app.Name}.", res.msg);
     }
 
     private void EnsureAppInUserPath(AppEntry app)
@@ -1329,8 +1651,10 @@ public sealed class MainViewModel : ObservableObject
                 singleWingetUpgrades[app.WingetId] = upgTask.Result;
         }
 
+        RefreshAppPinAndBackupState(app);
         await _discoveryService.DetectLocalInstallationAsync(app, reg, scanFolders, singleWingetInstalled, excludedFolders);
         await _versionCheckService.CheckLatestVersionAsync(app, Settings, singleWingetUpgrades, msg => Log("WARN", "Verify", msg));
+        RefreshAppPinAndBackupState(app);
 
         // Do NOT call AppsView.Refresh() so only this single row updates smoothly in-place!
         ActionableAppsView.Refresh();
@@ -1354,19 +1678,23 @@ public sealed class MainViewModel : ObservableObject
 
         IsBusy = true;
         int succeeded = 0;
+        BeginOperationProgress($"Updating {updatable.Count} application(s)...", indeterminate: false);
         try
         {
-            foreach (var app in updatable)
+            for (int i = 0; i < updatable.Count; i++)
             {
-                StatusMessage = $"Updating {app.Name} ({succeeded + 1}/{updatable.Count})...";
-                var (ok, msg) = await _installerService.UpdateExistingAppAsync(app, Settings, line => Log("INFO", app.Name, line));
+                var app = updatable[i];
+                ReportStepProgress(i, updatable.Count, $"Updating {app.Name}...");
+                var (ok, msg) = await _installerService.UpdateExistingAppAsync(app, Settings, line => ReportLiveLine(app.Name, line, updateSingleItemProgress: false));
                 Log(ok ? "INFO" : "ERROR", "BatchUpdate", msg);
                 await RescanSingleAppInPlaceAsync(app);
                 if (ok) succeeded++;
+                ReportStepProgress(i + 1, updatable.Count, $"Finished {app.Name}");
             }
         }
         finally
         {
+            EndOperationProgress();
             IsBusy = false;
         }
 
@@ -1400,18 +1728,21 @@ public sealed class MainViewModel : ObservableObject
 
         IsBusy = true;
         int okCount = 0;
+        BeginOperationProgress($"Installing {selected.Count} selected app(s)...", indeterminate: false);
         try
         {
             for (int i = 0; i < selected.Count; i++)
             {
                 var item = selected[i];
-                StatusMessage = $"Installing Recommended Setup ({i + 1}/{selected.Count}): {item.Name}...";
-                var ok = await InstallRecommendedCoreAsync(item);
+                ReportStepProgress(i, selected.Count, $"Installing {item.Name}...");
+                var ok = await InstallRecommendedCoreAsync(item, isBatch: true);
                 if (ok) okCount++;
+                ReportStepProgress(i + 1, selected.Count, $"Completed {item.Name}");
             }
         }
         finally
         {
+            EndOperationProgress();
             IsBusy = false;
         }
 
@@ -1438,9 +1769,10 @@ public sealed class MainViewModel : ObservableObject
 
         item.IsBusy = true;
         item.StatusMessage = "Installing...";
+        BeginOperationProgress($"Installing {item.Name}...", indeterminate: true);
         try
         {
-            var (ok, msg) = await _installerService.InstallAndPrepareAppAsync(dlg.ResultRequest, line => Log("INFO", item.Name, line));
+            var (ok, msg) = await _installerService.InstallAndPrepareAppAsync(dlg.ResultRequest, line => ReportLiveLine(item.Name, line));
             item.StatusMessage = ok ? "Installed" : "Install failed";
             Log(ok ? "INFO" : "ERROR", "Recommended", msg);
             if (ok)
@@ -1452,11 +1784,12 @@ public sealed class MainViewModel : ObservableObject
         }
         finally
         {
+            EndOperationProgress();
             item.IsBusy = false;
         }
     }
 
-    private async Task<bool> InstallRecommendedCoreAsync(RecommendedAppItem item)
+    private async Task<bool> InstallRecommendedCoreAsync(RecommendedAppItem item, bool isBatch = false)
     {
         item.IsBusy = true;
         item.StatusMessage = "Preparing...";
@@ -1479,7 +1812,7 @@ public sealed class MainViewModel : ObservableObject
                 CreateDesktopShortcut: !entry.IsSystemService && Settings.CreateDesktopShortcutsForApps);
 
             item.StatusMessage = entry.IsSystemService ? "Installing system service..." : $"Installing into {targetFolder}...";
-            var (ok, msg) = await _installerService.InstallAndPrepareAppAsync(req, line => Log("INFO", item.Name, line));
+            var (ok, msg) = await _installerService.InstallAndPrepareAppAsync(req, line => ReportLiveLine(item.Name, line, updateSingleItemProgress: !isBatch));
             item.StatusMessage = ok ? "Installed successfully" : "Failed (see log)";
             Log(ok ? "INFO" : "ERROR", "Recommended", msg);
 
@@ -2299,6 +2632,7 @@ public sealed class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(AutoEnsurePortableInPathOnUpdate));
         OnPropertyChanged(nameof(CreateStartMenuShortcutsForTools));
         OnPropertyChanged(nameof(CreateDesktopShortcutsForApps));
+        OnPropertyChanged(nameof(AutoBackupPortableBeforeUpdate));
         OnPropertyChanged(nameof(ExclusionsFolderPath));
         OnPropertyChanged(nameof(AskRestorePointBeforeDriverUpdates));
         OnPropertyChanged(nameof(AskRestorePointBeforeSystemAppUpdates));
@@ -2362,6 +2696,7 @@ public sealed class MainViewModel : ObservableObject
             var match = SelectedAppStatusFilter switch
             {
                 "Update Available" => a.Status == AppUpdateStatus.UpdateAvailable,
+                "Pinned" => a.Status == AppUpdateStatus.Pinned || a.IsPinned || !string.IsNullOrWhiteSpace(a.SkippedVersion),
                 "Not Installed" => a.Status == AppUpdateStatus.NotInstalled,
                 "Up to Date" => a.Status == AppUpdateStatus.UpToDate,
                 "Manual Check" => a.Status == AppUpdateStatus.NoFeedFound,
@@ -2457,7 +2792,17 @@ public sealed class MainViewModel : ObservableObject
         if (!PromptRestorePointIfConfigured(rt.Name, isDriver: false, isSystemCritical: true))
             return;
 
-        var (ok, msg) = await ExecuteRuntimeInstallAsync(rt);
+        BeginOperationProgress($"Installing runtime {rt.Name}...", indeterminate: true);
+        (bool ok, string msg) rtRes;
+        try
+        {
+            rtRes = await ExecuteRuntimeInstallAsync(rt, isBatch: false);
+        }
+        finally
+        {
+            EndOperationProgress();
+        }
+        var (ok, msg) = rtRes;
         await RefreshRuntimesDetectionAsync();
 
         if (ok)
@@ -2544,19 +2889,22 @@ public sealed class MainViewModel : ObservableObject
         IsBusy = true;
         int okCount = 0;
         var failures = new List<string>();
+        BeginOperationProgress($"Installing {selected.Count} runtime(s) / SDK(s)...", indeterminate: false);
         try
         {
             for (int i = 0; i < selected.Count; i++)
             {
                 var rt = selected[i];
-                StatusMessage = $"Installing runtime ({i + 1}/{selected.Count}): {rt.Name}...";
-                var (ok, msg) = await ExecuteRuntimeInstallAsync(rt);
+                ReportStepProgress(i, selected.Count, $"Installing runtime: {rt.Name}...");
+                var (ok, msg) = await ExecuteRuntimeInstallAsync(rt, isBatch: true);
                 if (ok) okCount++;
                 else failures.Add($"=== {rt.Name} ===\n{msg}");
+                ReportStepProgress(i + 1, selected.Count, $"Finished {rt.Name}");
             }
         }
         finally
         {
+            EndOperationProgress();
             IsBusy = false;
         }
 
@@ -2573,7 +2921,7 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
-    private async Task<(bool Success, string Message)> ExecuteRuntimeInstallAsync(RuntimeLibraryItem rt)
+    private async Task<(bool Success, string Message)> ExecuteRuntimeInstallAsync(RuntimeLibraryItem rt, bool isBatch = false)
     {
         rt.IsBusy = true;
         rt.StatusMessage = "Installing...";
@@ -2583,7 +2931,7 @@ public sealed class MainViewModel : ObservableObject
             {
                 var args = rt.SystemInstallArgs ?? string.Empty;
                 Log("INFO", "Runtimes", $"Executing system feature install: {rt.SystemInstallCommand} {args}");
-                var sysRes = await ProcessRunner.RunAsync(rt.SystemInstallCommand, args, timeoutMs: 600_000, onOutputLine: l => Log("INFO", rt.Name, l));
+                var sysRes = await ProcessRunner.RunAsync(rt.SystemInstallCommand, args, timeoutMs: 600_000, onOutputLine: l => ReportLiveLine(rt.Name, l, updateSingleItemProgress: !isBatch));
                 if (sysRes.ExitCode is 0 or 3010)
                 {
                     rt.StatusMessage = "Installed";
@@ -2595,7 +2943,7 @@ public sealed class MainViewModel : ObservableObject
 
             if (!string.IsNullOrWhiteSpace(rt.WingetId) && _wingetService.IsAvailable)
             {
-                var res = await _wingetService.InstallPackageAsync(rt.WingetId, customLocation: null, onLog: l => Log("INFO", rt.Name, l));
+                var res = await _wingetService.InstallPackageAsync(rt.WingetId, customLocation: null, onLog: l => ReportLiveLine(rt.Name, l, updateSingleItemProgress: !isBatch));
                 if (res.ExitCode is 0 or 3010 or WingetService.ExitCodeNoApplicableUpdate)
                 {
                     rt.StatusMessage = "Installed";

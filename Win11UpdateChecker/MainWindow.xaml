@@ -312,7 +312,7 @@
                         </Grid.ColumnDefinitions>
                         <StackPanel>
                             <TextBlock Text="Monitored Applications &amp; Portable Tools" FontSize="22" FontWeight="Bold" />
-                            <TextBlock Text="Updating a single app refreshes only that entry's version. Portable CLI tools (ffmpeg, yt-dlp) can be added directly to User PATH."
+                            <TextBlock Text="Single-app updates refresh in-place. Pin/skip releases, 1-click roll back portable C:\Tools backups, or cleanly uninstall with PATH &amp; shortcut cleanup."
                                        FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,0" />
                         </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
@@ -360,31 +360,54 @@
                             <DataGridTextColumn Header="Installed" Binding="{Binding DisplayInstalledVersion}" Width="115" />
                             <DataGridTextColumn Header="Latest" Binding="{Binding DisplayLatestVersion}" Width="115" />
                             <DataGridTextColumn Header="Location / Folder" Binding="{Binding DisplayInstallPath}" Width="1.5*" />
-                            <DataGridTemplateColumn Header="Actions" Width="315">
+                            <DataGridTemplateColumn Header="Actions" Width="410">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <StackPanel Orientation="Horizontal">
                                             <Button Content="{Binding ActionButtonText}"
                                                     Style="{StaticResource CompactAccentButtonStyle}"
-                                                    Margin="0,0,6,0"
+                                                    Margin="0,0,5,0"
                                                     Command="{Binding DataContext.AppPrimaryActionCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}" />
+                                            <Button Content="{Binding PinButtonIcon}" ToolTip="{Binding PinButtonTooltip}"
+                                                    Style="{StaticResource CompactButtonStyle}"
+                                                    Margin="0,0,5,0"
+                                                    Command="{Binding DataContext.TogglePinAppCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}" />
+                                            <Button Content="⏭" ToolTip="Skip this release version (notify only when a newer version ships)"
+                                                    Style="{StaticResource CompactButtonStyle}"
+                                                    Margin="0,0,5,0"
+                                                    Visibility="{Binding CanSkipVersion, Converter={StaticResource BoolToVis}}"
+                                                    Command="{Binding DataContext.SkipAppVersionCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}" />
+                                            <Button Content="↩" ToolTip="{Binding LatestBackupLabel}"
+                                                    Style="{StaticResource CompactButtonStyle}"
+                                                    Margin="0,0,5,0"
+                                                    Visibility="{Binding HasRollbackBackup, Converter={StaticResource BoolToVis}}"
+                                                    Command="{Binding DataContext.RollbackAppCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}" />
+                                            <Button Content="🗑" ToolTip="Clean Uninstall (uninstalls app + cleans User PATH, Start Menu Programs &amp; Desktop shortcuts)"
+                                                    Style="{StaticResource CompactButtonStyle}"
+                                                    Margin="0,0,5,0"
+                                                    Visibility="{Binding CanUninstall, Converter={StaticResource BoolToVis}}"
+                                                    Command="{Binding DataContext.UninstallAppCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                                     CommandParameter="{Binding}" />
                                             <Button Content="+PATH" ToolTip="Ensure this app's folder is prioritized in User PATH"
                                                     Style="{StaticResource CompactButtonStyle}"
-                                                    Margin="0,0,6,0"
+                                                    Margin="0,0,5,0"
                                                     Command="{Binding DataContext.AddAppToPathCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                                     CommandParameter="{Binding}" />
                                             <Button Content="📁" ToolTip="Open install folder"
                                                     Style="{StaticResource CompactButtonStyle}"
-                                                    Margin="0,0,6,0"
+                                                    Margin="0,0,5,0"
                                                     Command="{Binding DataContext.OpenAppFolderCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                                     CommandParameter="{Binding}" />
                                             <Button Content="↗" ToolTip="Open release notes / homepage"
                                                     Style="{StaticResource CompactButtonStyle}"
-                                                    Margin="0,0,6,0"
+                                                    Margin="0,0,5,0"
                                                     Command="{Binding DataContext.OpenAppReleaseCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                                     CommandParameter="{Binding}" />
-                                            <Button Content="✕" ToolTip="Remove from monitored list"
+                                            <Button Content="✕" ToolTip="Remove from monitored list (does not uninstall)"
                                                     Style="{StaticResource CompactButtonStyle}"
                                                     Command="{Binding DataContext.RemoveAppCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                                     CommandParameter="{Binding}" />
@@ -976,7 +999,8 @@
                                     <CheckBox Content="Automatically add newly installed portable CLI tools (ffmpeg, yt-dlp, etc.) to User PATH" IsChecked="{Binding AddPortableToUserPathByDefault}" Margin="0,0,0,8" />
                                     <CheckBox Content="Automatically ensure &amp; prioritize updated portable tools in User PATH so terminals always use the latest version" IsChecked="{Binding AutoEnsurePortableInPathOnUpdate}" Margin="0,0,0,8" />
                                     <CheckBox Content="Automatically add newly installed apps to Start Menu Programs (so they show up when searched)" IsChecked="{Binding CreateStartMenuShortcutsForTools}" Margin="0,0,0,8" />
-                                    <CheckBox Content="Automatically create a Desktop shortcut when installing new apps (if possible)" IsChecked="{Binding CreateDesktopShortcutsForApps}" Margin="0,0,0,12" />
+                                    <CheckBox Content="Automatically create a Desktop shortcut when installing new apps (if possible)" IsChecked="{Binding CreateDesktopShortcutsForApps}" Margin="0,0,0,8" />
+                                    <CheckBox Content="Automatically back up portable C:\Tools apps into _Backups before updating (enables 1-click Rollback)" IsChecked="{Binding AutoBackupPortableBeforeUpdate}" Margin="0,0,0,12" />
 
                                     <TextBlock Text="Folders Scanned for Existing Portable Tools" FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6" />
                                     <ItemsControl ItemsSource="{Binding ScanFolders}" Margin="0,0,0,8">
@@ -1100,6 +1124,7 @@
                                               IsChecked="{Binding AutoOpenLogOnError}" Margin="0,0,0,12" />
                                     <WrapPanel>
                                         <Button Content="Open Logs Folder" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,8" Command="{Binding OpenLogsFolderCommand}" />
+                                        <Button Content="Open _Backups Folder" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,8" Command="{Binding OpenBackupsFolderCommand}" />
                                         <Button Content="Open Config Folder" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,8" Command="{Binding OpenConfigFolderCommand}" />
                                         <Button Content="Export Settings JSON" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,8" Command="{Binding ExportSettingsCommand}" />
                                         <Button Content="Import Settings JSON" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,8" Command="{Binding ImportSettingsCommand}" />
@@ -1162,32 +1187,67 @@
                 </Grid>
             </Border>
 
-            <!-- ==================== BOTTOM STATUS BAR ==================== -->
+            <!-- ==================== BOTTOM STATUS BAR & LIVE PROGRESS STRIP ==================== -->
             <Border Grid.Row="2"
                     Background="{DynamicResource SidebarBackgroundBrush}"
                     BorderBrush="{DynamicResource BorderBrushSubtle}"
                     BorderThickness="0,1,0,0"
                     Padding="18,8">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
+                <StackPanel>
+                    <!-- Live Progress & Streaming Output Strip (visible only while installing/updating/scanning) -->
+                    <Border Visibility="{Binding IsProgressVisible, Converter={StaticResource BoolToVis}}"
+                            Background="{DynamicResource CardBackgroundBrush}"
+                            BorderBrush="{DynamicResource BorderBrushSubtle}"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            Padding="10,7"
+                            Margin="0,0,0,8">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <Grid Grid.Row="0" Margin="0,0,0,5">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="{Binding ProgressStepText}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Grid.Column="1" FontSize="11.5" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" Margin="10,0,0,0"
+                                           Visibility="{Binding IsProgressIndeterminate, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}">
+                                    <Run Text="{Binding ProgressValue, StringFormat={}{0:0}%, Mode=OneWay}" />
+                                </TextBlock>
+                            </Grid>
+                            <ProgressBar Grid.Row="1" Height="6" Minimum="0" Maximum="100"
+                                         Value="{Binding ProgressValue, Mode=OneWay}"
+                                         IsIndeterminate="{Binding IsProgressIndeterminate, Mode=OneWay}" />
+                            <TextBlock Grid.Row="2" Text="{Binding LiveOutputLine}" FontFamily="Cascadia Mono, Consolas, Courier New"
+                                       FontSize="11" Foreground="{DynamicResource TextMutedBrush}" TextTrimming="CharacterEllipsis"
+                                       Margin="0,4,0,0" />
+                        </Grid>
+                    </Border>
 
-                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                        <ProgressBar Width="110" IsIndeterminate="True" Margin="0,0,12,0"
-                                     Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}" />
-                        <TextBlock Text="{Binding StatusMessage}" FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
-                    </StackPanel>
+                    <!-- Compact Status Footer -->
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
 
-                    <Button Grid.Column="1" Content="Cancel" Style="{StaticResource CompactButtonStyle}" Margin="10,0,0,0"
-                            Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}"
-                            Command="{Binding CancelScanCommand}" />
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding StatusMessage}" FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
 
-                    <Button Grid.Column="2" Content="{Binding LogDrawerButtonText}" Style="{StaticResource CompactButtonStyle}" Margin="10,0,0,0"
-                            Command="{Binding ToggleLogDrawerCommand}" />
-                </Grid>
+                        <Button Grid.Column="1" Content="Cancel" Style="{StaticResource CompactButtonStyle}" Margin="10,0,0,0"
+                                Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}"
+                                Command="{Binding CancelScanCommand}" />
+
+                        <Button Grid.Column="2" Content="{Binding LogDrawerButtonText}" Style="{StaticResource CompactButtonStyle}" Margin="10,0,0,0"
+                                Command="{Binding ToggleLogDrawerCommand}" />
+                    </Grid>
+                </StackPanel>
             </Border>
         </Grid>
     </Grid>

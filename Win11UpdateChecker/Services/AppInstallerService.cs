@@ -62,6 +62,9 @@ public sealed class AppInstallerService
                 var exePath = Path.Combine(app.InstallPath, app.SelfUpdateCommand);
                 if (File.Exists(exePath))
                 {
+                    if (settings.AutoBackupPortableBeforeUpdate)
+                        BackupPortableFolder(app, NormalizePortableRootFolder(app, app.InstallPath), settings, onLog);
+
                     onLog?.Invoke($"Running built-in updater: \"{exePath}\" {app.SelfUpdateArgs}");
                     var res = await ProcessRunner.RunAsync(exePath, app.SelfUpdateArgs ?? string.Empty, app.InstallPath, timeoutMs: 300_000, onOutputLine: onLog, cancellationToken: ct);
                     if (res.ExitCode == 0)
@@ -80,6 +83,10 @@ public sealed class AppInstallerService
                 var folder = !string.IsNullOrWhiteSpace(app.InstallPath)
                     ? NormalizePortableRootFolder(app, app.InstallPath)
                     : Path.Combine(settings.DefaultPortableRoot, string.IsNullOrWhiteSpace(app.DefaultFolderName) ? CatalogService.SanitizeFolderName(app.Name) : app.DefaultFolderName);
+
+                if (app.IsPortable && settings.AutoBackupPortableBeforeUpdate && Directory.Exists(folder))
+                    BackupPortableFolder(app, folder, settings, onLog);
+
                 return await DownloadAndDeployGitHubAssetAsync(
                     app,
                     folder,
@@ -327,9 +334,28 @@ public sealed class AppInstallerService
             using (var resp = await _httpClient.GetAsync(downloadUrl, HttpCompletionOption.ResponseHeadersRead, ct))
             {
                 resp.EnsureSuccessStatusCode();
+                var totalBytes = resp.Content.Headers.ContentLength ?? -1L;
                 await using var input = await resp.Content.ReadAsStreamAsync(ct);
                 await using var output = File.Create(tempFile);
-                await input.CopyToAsync(output, ct);
+
+                var buffer = new byte[81920];
+                long downloaded = 0;
+                int lastReportedPct = -1;
+                int bytesRead;
+                while ((bytesRead = await input.ReadAsync(buffer, ct)) > 0)
+                {
+                    await output.WriteAsync(buffer.AsMemory(0, bytesRead), ct);
+                    downloaded += bytesRead;
+                    if (totalBytes > 0)
+                    {
+                        int pct = (int)(downloaded * 100L / totalBytes);
+                        if (pct >= lastReportedPct + 5 || pct == 100)
+                        {
+                            lastReportedPct = pct;
+                            onLog?.Invoke($"Downloading {app.Name}: {pct}% ({downloaded / 1048576.0:F1} MB / {totalBytes / 1048576.0:F1} MB)");
+                        }
+                    }
+                }
             }
 
             // Case A: Windows MSI Installer (.msi)
@@ -838,6 +864,407 @@ public sealed class AppInstallerService
         catch (Exception ex)
         {
             onLog?.Invoke($"Could not update User PATH: {ex.Message}");
+        }
+    }
+
+    // ==================== PORTABLE AUTO-BACKUP & 1-CLICK ROLLBACK ====================
+
+    public static string GetBackupsRoot(AppSettings settings)
+    {
+        var root = string.IsNullOrWhiteSpace(settings.DefaultPortableRoot) ? @"C:\Tools" : settings.DefaultPortableRoot;
+        return Path.Combine(root, "_Backups");
+    }
+
+    private static string GetBackupPrefix(AppEntry app)
+    {
+        var folderKey = !string.IsNullOrWhiteSpace(app.DefaultFolderName)
+            ? CatalogService.SanitizeFolderName(app.DefaultFolderName)
+            : CatalogService.SanitizeFolderName(app.Name);
+        return $"{folderKey}__";
+    }
+
+    public static string? BackupPortableFolder(AppEntry app, string sourceFolder, AppSettings settings, Action<string>? onLog = null)
+    {
+        if (string.IsNullOrWhiteSpace(sourceFolder) || !Directory.Exists(sourceFolder))
+            return null;
+
+        try
+        {
+            var backupsRoot = GetBackupsRoot(settings);
+            Directory.CreateDirectory(backupsRoot);
+
+            var prefix = GetBackupPrefix(app);
+            var safeVer = CatalogService.SanitizeFolderName(string.IsNullOrWhiteSpace(app.InstalledVersion) ? "prev" : app.InstalledVersion);
+            var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
+            var backupDir = Path.Combine(backupsRoot, $"{prefix}{safeVer}__{stamp}");
+
+            onLog?.Invoke($"Backing up current {app.Name} ({app.DisplayInstalledVersion}) → {backupDir}...");
+            CopyDirectoryRecursive(sourceFolder, backupDir);
+            onLog?.Invoke($"Portable backup saved: {backupDir}");
+
+            // Prune older backups beyond retention count
+            int keep = Math.Max(1, settings.PortableBackupRetentionCount);
+            var existing = Directory.GetDirectories(backupsRoot, $"{prefix}*")
+                .Select(d => new DirectoryInfo(d))
+                .OrderByDescending(d => d.CreationTimeUtc)
+                .ToList();
+
+            foreach (var old in existing.Skip(keep))
+            {
+                try
+                {
+                    old.Delete(recursive: true);
+                    DiagnosticLogger.Debug("Backup", $"Pruned old backup: {old.FullName}");
+                }
+                catch { }
+            }
+
+            return backupDir;
+        }
+        catch (Exception ex)
+        {
+            DiagnosticLogger.Warn("Backup", $"Could not back up {app.Name} before update: {DiagnosticLogger.FormatException(ex)}");
+            onLog?.Invoke($"Warning: portable backup failed ({ex.Message}); continuing update.");
+            return null;
+        }
+    }
+
+    public static (string BackupPath, string VersionLabel, DateTime CreatedAt)? GetLatestBackupForApp(AppEntry app, AppSettings settings)
+    {
+        try
+        {
+            var backupsRoot = GetBackupsRoot(settings);
+            if (!Directory.Exists(backupsRoot)) return null;
+
+            var prefix = GetBackupPrefix(app);
+            var latest = Directory.GetDirectories(backupsRoot, $"{prefix}*")
+                .Select(d => new DirectoryInfo(d))
+                .OrderByDescending(d => d.CreationTimeUtc)
+                .FirstOrDefault();
+
+            if (latest is null) return null;
+
+            // Format: <FolderKey>__<Version>__<yyyyMMdd-HHmmss>
+            var parts = latest.Name.Split("__", StringSplitOptions.RemoveEmptyEntries);
+            var verLabel = parts.Length >= 2 ? parts[1] : "previous";
+            return (latest.FullName, verLabel, latest.CreationTime);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public async Task<(bool Success, string Message)> RollbackPortableAppAsync(
+        AppEntry app,
+        AppSettings settings,
+        Action<string>? onLog = null)
+    {
+        var backup = GetLatestBackupForApp(app, settings);
+        if (backup is null || !Directory.Exists(backup.Value.BackupPath))
+            return (false, $"No rollback backup found for {app.Name} in {GetBackupsRoot(settings)}.");
+
+        var targetFolder = !string.IsNullOrWhiteSpace(app.InstallPath)
+            ? NormalizePortableRootFolder(app, app.InstallPath)
+            : Path.Combine(string.IsNullOrWhiteSpace(settings.DefaultPortableRoot) ? @"C:\Tools" : settings.DefaultPortableRoot,
+                string.IsNullOrWhiteSpace(app.DefaultFolderName) ? CatalogService.SanitizeFolderName(app.Name) : app.DefaultFolderName);
+
+        if (!IsSafeToDeleteAppDirectory(targetFolder, settings))
+            return (false, $"Safety block: refusing to overwrite protected directory '{targetFolder}'.");
+
+        app.IsBusy = true;
+        try
+        {
+            return await Task.Run(() =>
+            {
+                onLog?.Invoke($"Rolling back {app.Name} to backup v{backup.Value.VersionLabel} ({backup.Value.CreatedAt:yyyy-MM-dd HH:mm})...");
+                if (Directory.Exists(targetFolder))
+                {
+                    foreach (var file in Directory.GetFiles(targetFolder))
+                    {
+                        try { File.Delete(file); } catch { }
+                    }
+                    foreach (var dir in Directory.GetDirectories(targetFolder))
+                    {
+                        try { Directory.Delete(dir, recursive: true); } catch { }
+                    }
+                }
+                else
+                {
+                    Directory.CreateDirectory(targetFolder);
+                }
+
+                CopyDirectoryRecursive(backup.Value.BackupPath, targetFolder);
+                app.InstallPath = targetFolder;
+
+                if (settings.AutoEnsurePortableInPathOnUpdate)
+                {
+                    var pathDir = Directory.Exists(Path.Combine(targetFolder, "bin"))
+                        ? Path.Combine(targetFolder, "bin")
+                        : targetFolder;
+                    AddDirectoryToUserPath(pathDir, onLog, prepend: true);
+                }
+
+                onLog?.Invoke($"Rollback complete: restored {app.Name} v{backup.Value.VersionLabel} into {targetFolder}.");
+                return (true, $"{app.Name} rolled back to v{backup.Value.VersionLabel} (from {backup.Value.CreatedAt:yyyy-MM-dd HH:mm}) in {targetFolder}.");
+            });
+        }
+        catch (Exception ex)
+        {
+            var err = DiagnosticLogger.FormatException(ex);
+            DiagnosticLogger.Error("Rollback", $"Failed rolling back {app.Name}", ex);
+            return (false, $"Rollback failed for {app.Name} (close the app first if files are locked):\n\n{err}");
+        }
+        finally
+        {
+            app.IsBusy = false;
+        }
+    }
+
+    // ==================== CLEAN UNINSTALL WITH PATH & SHORTCUT CLEANUP ====================
+
+    public async Task<(bool Success, string Message)> UninstallAppAsync(
+        AppEntry app,
+        AppSettings settings,
+        Action<string>? onLog = null,
+        CancellationToken ct = default)
+    {
+        if (app.IsSystemService)
+            return (false, $"{app.Name} is a Windows system service/runtime. Uninstall it via Windows Optional Features or Settings → Installed Apps to avoid breaking system dependencies.");
+
+        app.IsBusy = true;
+        var summaryNotes = new List<string>();
+        try
+        {
+            var installFolder = !string.IsNullOrWhiteSpace(app.InstallPath)
+                ? NormalizePortableRootFolder(app, app.InstallPath)
+                : null;
+
+            bool uninstalledViaWinget = false;
+
+            // 1. If standard (non-portable) app has a real WingetId, run winget uninstall first
+            if (!app.IsPortable && !string.IsNullOrWhiteSpace(app.WingetId) &&
+                !KnownAppsResolver.IsSyntheticWingetId(app.WingetId) && _wingetService.IsAvailable)
+            {
+                onLog?.Invoke($"Uninstalling {app.Name} via winget ({app.WingetId})...");
+                var res = await _wingetService.UninstallPackageAsync(app.WingetId, onLog, ct);
+                if (res.ExitCode is 0 or 3010)
+                {
+                    uninstalledViaWinget = true;
+                    summaryNotes.Add($"Uninstalled via winget ({app.WingetId}).");
+                }
+                else if (res.ExitCode == WingetService.ExitCodeNoAppFound)
+                {
+                    onLog?.Invoke($"winget did not find an ARP entry for {app.WingetId}; checking dedicated folder cleanup...");
+                }
+                else
+                {
+                    return (false, $"winget uninstall failed for {app.Name}.\n\n{DiagnosticLogger.FormatProcessFailure("winget", $"uninstall --id \"{app.WingetId}\" -e --silent", res)}");
+                }
+            }
+
+            // 2. Delete dedicated portable / C:\Tools folder if safe
+            if (!string.IsNullOrWhiteSpace(installFolder) && Directory.Exists(installFolder))
+            {
+                var root = string.IsNullOrWhiteSpace(settings.DefaultPortableRoot) ? @"C:\Tools" : settings.DefaultPortableRoot.TrimEnd('\\');
+                bool isInsideToolsRoot = installFolder.StartsWith(root + "\\", StringComparison.OrdinalIgnoreCase);
+
+                if ((app.IsPortable || isInsideToolsRoot) && IsSafeToDeleteAppDirectory(installFolder, settings))
+                {
+                    onLog?.Invoke($"Removing application folder: {installFolder}...");
+                    try
+                    {
+                        Directory.Delete(installFolder, recursive: true);
+                        summaryNotes.Add($"Removed folder '{installFolder}'.");
+                    }
+                    catch (Exception ex)
+                    {
+                        DiagnosticLogger.Warn("Uninstall", $"Could not completely delete '{installFolder}': {ex.Message}");
+                        return (false, $"Could not delete '{installFolder}' (make sure {app.Name} is closed first):\n\n{DiagnosticLogger.FormatException(ex)}");
+                    }
+                }
+            }
+
+            // 3. Clean up User PATH entries pointing to this app's folder or \bin subfolder
+            if (!string.IsNullOrWhiteSpace(installFolder))
+            {
+                if (RemoveDirectoryFromUserPath(installFolder, onLog))
+                    summaryNotes.Add($"Removed '{installFolder}' from User PATH.");
+                var binDir = Path.Combine(installFolder, "bin");
+                if (RemoveDirectoryFromUserPath(binDir, onLog))
+                    summaryNotes.Add($"Removed '{binDir}' from User PATH.");
+            }
+
+            // 4. Clean up Start Menu Programs shortcut & Desktop shortcut
+            if (RemoveStartMenuShortcut(app, onLog))
+                summaryNotes.Add("Removed Start Menu Programs shortcut.");
+            if (RemoveDesktopShortcut(app, onLog))
+                summaryNotes.Add("Removed Desktop shortcut.");
+
+            if (!uninstalledViaWinget && summaryNotes.Count == 0)
+                return (false, $"Could not automatically uninstall {app.Name} (no winget ID or removable portable folder found). Uninstall it via Windows Settings → Installed Apps.");
+
+            var finalMsg = $"{app.Name} cleanly uninstalled:\n• " + string.Join("\n• ", summaryNotes);
+            onLog?.Invoke(finalMsg.Replace("\n", " "));
+            return (true, finalMsg);
+        }
+        finally
+        {
+            app.IsBusy = false;
+        }
+    }
+
+    public static bool RemoveDirectoryFromUserPath(string directory, Action<string>? onLog = null)
+    {
+        if (string.IsNullOrWhiteSpace(directory)) return false;
+        try
+        {
+            var normalized = directory.Trim().TrimEnd('\\');
+            using var envKey = Registry.CurrentUser.OpenSubKey("Environment", writable: true);
+            if (envKey is null) return false;
+
+            var current = envKey.GetValue("Path", string.Empty, RegistryValueOptions.DoNotExpandEnvironmentNames)?.ToString() ?? string.Empty;
+            var entries = current.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+
+            int removed = entries.RemoveAll(e => e.Trim('"').TrimEnd('\\').Equals(normalized, StringComparison.OrdinalIgnoreCase));
+            if (removed > 0)
+            {
+                envKey.SetValue("Path", string.Join(";", entries), RegistryValueKind.ExpandString);
+                SendMessageTimeout(HWND_BROADCAST, WM_SETTINGCHANGE, UIntPtr.Zero, "Environment", SMTO_ABORTIFHUNG, 3000, out _);
+                onLog?.Invoke($"Removed '{normalized}' from User PATH.");
+                return true;
+            }
+        }
+        catch (Exception ex)
+        {
+            DiagnosticLogger.Warn("PATH", $"Failed removing '{directory}' from User PATH: {ex.Message}");
+        }
+        return false;
+    }
+
+    public static bool RemoveStartMenuShortcut(AppEntry app, Action<string>? onLog = null)
+    {
+        bool removedAny = false;
+        var safeName = CatalogService.SanitizeFolderName(app.Name);
+        var cleanApp = KnownAppsResolver.NormalizeAppName(app.Name);
+
+        foreach (var dir in new[]
+        {
+            Environment.GetFolderPath(Environment.SpecialFolder.Programs),
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms)
+        })
+        {
+            if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) continue;
+            try
+            {
+                var exact = Path.Combine(dir, $"{safeName}.lnk");
+                if (File.Exists(exact))
+                {
+                    File.Delete(exact);
+                    onLog?.Invoke($"Deleted Start Menu shortcut: {exact}");
+                    removedAny = true;
+                }
+                else if (cleanApp.Length >= 4)
+                {
+                    foreach (var f in Directory.GetFiles(dir, "*.lnk"))
+                    {
+                        if (Path.GetFileNameWithoutExtension(f).Equals(cleanApp, StringComparison.OrdinalIgnoreCase))
+                        {
+                            File.Delete(f);
+                            onLog?.Invoke($"Deleted Start Menu shortcut: {f}");
+                            removedAny = true;
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                DiagnosticLogger.Warn("StartMenu", $"Could not delete Start Menu shortcut for {app.Name}: {ex.Message}");
+            }
+        }
+        return removedAny;
+    }
+
+    public static bool RemoveDesktopShortcut(AppEntry app, Action<string>? onLog = null)
+    {
+        bool removedAny = false;
+        var safeName = CatalogService.SanitizeFolderName(app.Name);
+        var cleanApp = KnownAppsResolver.NormalizeAppName(app.Name);
+
+        foreach (var dir in new[]
+        {
+            Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory)
+        })
+        {
+            if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) continue;
+            try
+            {
+                var exact = Path.Combine(dir, $"{safeName}.lnk");
+                if (File.Exists(exact))
+                {
+                    File.Delete(exact);
+                    onLog?.Invoke($"Deleted Desktop shortcut: {exact}");
+                    removedAny = true;
+                }
+                else if (cleanApp.Length >= 4)
+                {
+                    foreach (var f in Directory.GetFiles(dir, "*.lnk"))
+                    {
+                        if (Path.GetFileNameWithoutExtension(f).Equals(cleanApp, StringComparison.OrdinalIgnoreCase))
+                        {
+                            File.Delete(f);
+                            onLog?.Invoke($"Deleted Desktop shortcut: {f}");
+                            removedAny = true;
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                DiagnosticLogger.Warn("DesktopShortcut", $"Could not delete Desktop shortcut for {app.Name}: {ex.Message}");
+            }
+        }
+        return removedAny;
+    }
+
+    private static bool IsSafeToDeleteAppDirectory(string path, AppSettings settings)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return false;
+        try
+        {
+            var full = Path.GetFullPath(path).TrimEnd('\\');
+            var root = Path.GetPathRoot(full)?.TrimEnd('\\');
+            if (string.IsNullOrWhiteSpace(full) || full.Equals(root, StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            var forbidden = new[]
+            {
+                Environment.GetFolderPath(Environment.SpecialFolder.Windows),
+                Environment.GetFolderPath(Environment.SpecialFolder.System),
+                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                string.IsNullOrWhiteSpace(settings.DefaultPortableRoot) ? @"C:\Tools" : settings.DefaultPortableRoot,
+                GetBackupsRoot(settings),
+                @"E:\Software"
+            }.Where(f => !string.IsNullOrWhiteSpace(f)).Select(f => Path.GetFullPath(f).TrimEnd('\\'));
+
+            if (forbidden.Any(f => full.Equals(f, StringComparison.OrdinalIgnoreCase)))
+                return false;
+
+            // Never delete anything inside C:\Windows
+            var winDir = Path.GetFullPath(Environment.GetFolderPath(Environment.SpecialFolder.Windows)).TrimEnd('\\');
+            if (full.StartsWith(winDir + "\\", StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            return true;
+        }
+        catch
+        {
+            return false;
         }
     }
 }

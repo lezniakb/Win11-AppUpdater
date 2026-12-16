@@ -17,6 +17,7 @@ public sealed class AppStatusToBackgroundConverter : IValueConverter
             {
                 AppUpdateStatus.UpToDate => "SuccessSoftBrush",
                 AppUpdateStatus.UpdateAvailable => "WarningSoftBrush",
+                AppUpdateStatus.Pinned => "InfoSoftBrush",
                 AppUpdateStatus.Checking => "AccentSoftBrush",
                 AppUpdateStatus.NoFeedFound => "InfoSoftBrush",
                 AppUpdateStatus.Error => "DangerSoftBrush",
@@ -41,6 +42,7 @@ public sealed class AppStatusToForegroundConverter : IValueConverter
             {
                 AppUpdateStatus.UpToDate => "SuccessBrush",
                 AppUpdateStatus.UpdateAvailable => "WarningBrush",
+                AppUpdateStatus.Pinned => "InfoBrush",
                 AppUpdateStatus.Checking => "AccentBrush",
                 AppUpdateStatus.NoFeedFound => "InfoBrush",
                 AppUpdateStatus.Error => "DangerBrush",

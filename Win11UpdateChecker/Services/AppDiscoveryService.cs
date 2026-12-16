@@ -443,6 +443,7 @@ public sealed class AppDiscoveryService
                     if (string.IsNullOrWhiteSpace(dirName)) continue;
                     if (dirName.Equals("Win11UpdateChecker", StringComparison.OrdinalIgnoreCase)) continue;
                     if (dirName.Equals("Exclusions", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (dirName.Equals("_Backups", StringComparison.OrdinalIgnoreCase)) continue;
                     if (!seen.Add(dirName)) continue;
 
                     var exes = Directory.GetFiles(subDir, "*.exe", SearchOption.TopDirectoryOnly)

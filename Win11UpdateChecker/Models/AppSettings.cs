@@ -27,6 +27,12 @@ public sealed class AppSettings
     public string ExclusionsFolderPath { get; set; } = @"C:\Tools\Exclusions";
     public List<string> ExtraExcludedFolders { get; set; } = new();
 
+    // Per-app version pinning, skipped releases, and portable rollback backups
+    public List<string> PinnedAppIds { get; set; } = new();
+    public Dictionary<string, string> SkippedAppVersions { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public bool AutoBackupPortableBeforeUpdate { get; set; } = true;
+    public int PortableBackupRetentionCount { get; set; } = 3;
+
     // Recommended configuration & Install Me permanent exclusions/customizations
     public List<string> RecommendedAppIds { get; set; } = new();
     public List<CatalogApp> CustomRecommendedApps { get; set; } = new();

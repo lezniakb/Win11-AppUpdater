@@ -187,8 +187,27 @@ public sealed class VersionCheckService
             var cmp = CompareVersionsForApp(app, latest, app.InstalledVersion!);
             if (cmp > 0)
             {
-                app.Status = AppUpdateStatus.UpdateAvailable;
-                app.StatusDetail = $"Update available via {sourceUsed}: {app.InstalledVersion} → {latest}";
+                if (app.IsPinned)
+                {
+                    app.Status = AppUpdateStatus.Pinned;
+                    app.StatusDetail = $"Pinned at {app.InstalledVersion} (latest {latest} via {sourceUsed} ignored).";
+                }
+                else if (!string.IsNullOrWhiteSpace(app.SkippedVersion) &&
+                         CompareVersions(latest, app.SkippedVersion) <= 0)
+                {
+                    app.Status = AppUpdateStatus.Pinned;
+                    app.StatusDetail = $"Skipped v{app.SkippedVersion} — will notify when a newer release ships.";
+                }
+                else
+                {
+                    app.Status = AppUpdateStatus.UpdateAvailable;
+                    app.StatusDetail = $"Update available via {sourceUsed}: {app.InstalledVersion} → {latest}";
+                }
+            }
+            else if (app.IsPinned)
+            {
+                app.Status = AppUpdateStatus.Pinned;
+                app.StatusDetail = $"Pinned at {app.InstalledVersion} (currently up to date).";
             }
             else
             {

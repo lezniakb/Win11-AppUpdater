@@ -9,6 +9,7 @@ public enum AppUpdateStatus
     Checking,
     UpToDate,
     UpdateAvailable,
+    Pinned,
     NotInstalled,
     NoFeedFound,
     Error
@@ -51,6 +52,10 @@ public sealed class AppEntry : ObservableObject
     private bool _isSelected;
     private bool _isBusy;
     private bool _isExcluded;
+    private bool _isPinned;
+    private string? _skippedVersion;
+    private bool _hasRollbackBackup;
+    private string? _latestBackupLabel;
     private AppUpdateMethod _updateMethod = AppUpdateMethod.Winget;
     private AppUpdateStatus _status = AppUpdateStatus.Unknown;
     private string _statusDetail = "Not checked yet";
@@ -137,6 +142,8 @@ public sealed class AppEntry : ObservableObject
                 OnPropertyChanged(nameof(StatusLabel));
                 OnPropertyChanged(nameof(CanUpdate));
                 OnPropertyChanged(nameof(CanInstallOrSetup));
+                OnPropertyChanged(nameof(CanSkipVersion));
+                OnPropertyChanged(nameof(CanUninstall));
                 OnPropertyChanged(nameof(ActionButtonText));
                 OnPropertyChanged(nameof(NeedsFolderSetup));
             }
@@ -162,15 +169,76 @@ public sealed class AppEntry : ObservableObject
     public bool NeedsFolderSetup => Status == AppUpdateStatus.NotInstalled || (IsPortable && string.IsNullOrWhiteSpace(InstallPath));
 
     [JsonIgnore]
+    public bool IsPinned
+    {
+        get => _isPinned;
+        set
+        {
+            if (SetProperty(ref _isPinned, value))
+            {
+                OnPropertyChanged(nameof(PinButtonIcon));
+                OnPropertyChanged(nameof(PinButtonTooltip));
+                OnPropertyChanged(nameof(CanSkipVersion));
+            }
+        }
+    }
+
+    [JsonIgnore]
+    public string? SkippedVersion
+    {
+        get => _skippedVersion;
+        set
+        {
+            if (SetProperty(ref _skippedVersion, value))
+            {
+                OnPropertyChanged(nameof(PinButtonIcon));
+                OnPropertyChanged(nameof(PinButtonTooltip));
+                OnPropertyChanged(nameof(CanSkipVersion));
+            }
+        }
+    }
+
+    [JsonIgnore]
+    public bool HasRollbackBackup
+    {
+        get => _hasRollbackBackup;
+        set => SetProperty(ref _hasRollbackBackup, value);
+    }
+
+    [JsonIgnore]
+    public string? LatestBackupLabel
+    {
+        get => _latestBackupLabel;
+        set => SetProperty(ref _latestBackupLabel, value);
+    }
+
+    [JsonIgnore]
     public bool CanUpdate => Status == AppUpdateStatus.UpdateAvailable;
 
     [JsonIgnore]
     public bool CanInstallOrSetup => Status == AppUpdateStatus.NotInstalled;
 
     [JsonIgnore]
+    public bool CanSkipVersion => Status == AppUpdateStatus.UpdateAvailable && !IsPinned && !string.IsNullOrWhiteSpace(LatestVersion);
+
+    [JsonIgnore]
+    public bool CanUninstall => !IsSystemService && Status != AppUpdateStatus.NotInstalled;
+
+    [JsonIgnore]
+    public string PinButtonIcon => (IsPinned || !string.IsNullOrWhiteSpace(SkippedVersion)) ? "📍" : "📌";
+
+    [JsonIgnore]
+    public string PinButtonTooltip => IsPinned
+        ? "Pinned (updates ignored) — click to unpin"
+        : !string.IsNullOrWhiteSpace(SkippedVersion)
+            ? $"Skipped v{SkippedVersion} — click to pin indefinitely or unskip"
+            : "Pin app at current version (ignore updates & exclude from Update All)";
+
+    [JsonIgnore]
     public string ActionButtonText => Status switch
     {
         AppUpdateStatus.UpdateAvailable => "Update",
+        AppUpdateStatus.Pinned => "Unpin",
         AppUpdateStatus.NotInstalled => "Install & Setup",
         AppUpdateStatus.UpToDate => "Reinstall",
         AppUpdateStatus.NoFeedFound => "Open Site",
@@ -183,6 +251,7 @@ public sealed class AppEntry : ObservableObject
     {
         AppUpdateStatus.UpToDate => "Up to Date",
         AppUpdateStatus.UpdateAvailable => "Update Available",
+        AppUpdateStatus.Pinned => IsPinned ? "Pinned" : "Skipped",
         AppUpdateStatus.NotInstalled => "Not Installed",
         AppUpdateStatus.NoFeedFound => "Manual Check",
         AppUpdateStatus.Checking => "Checking...",

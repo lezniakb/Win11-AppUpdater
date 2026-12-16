@@ -46,6 +46,12 @@ public sealed class SettingsService
                     loaded.RemovedRecommendedIds ??= new List<string>();
                     loaded.RemovedInstallMeIds ??= new List<string>();
                     loaded.CustomInstallMeApps ??= new List<InstallMeItem>();
+                    loaded.PinnedAppIds ??= new List<string>();
+                    loaded.SkippedAppVersions = loaded.SkippedAppVersions is null
+                        ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                        : new Dictionary<string, string>(loaded.SkippedAppVersions, StringComparer.OrdinalIgnoreCase);
+                    if (loaded.PortableBackupRetentionCount <= 0)
+                        loaded.PortableBackupRetentionCount = 3;
                     if (string.IsNullOrWhiteSpace(loaded.DefaultPortableRoot))
                         loaded.DefaultPortableRoot = @"C:\Tools";
                     if (string.IsNullOrWhiteSpace(loaded.ExclusionsFolderPath))

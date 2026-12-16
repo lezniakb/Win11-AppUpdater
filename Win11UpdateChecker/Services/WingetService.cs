@@ -192,6 +192,16 @@ public sealed class WingetService
         return await ProcessRunner.RunAsync("winget", args, timeoutMs: 600_000, onOutputLine: onLog, cancellationToken: ct);
     }
 
+    public async Task<ProcessResult> UninstallPackageAsync(
+        string wingetId,
+        Action<string>? onLog = null,
+        CancellationToken ct = default)
+    {
+        var args = $"uninstall --id \"{wingetId}\" -e --silent --accept-source-agreements --disable-interactivity";
+        onLog?.Invoke($"Running: winget {args}");
+        return await ProcessRunner.RunAsync("winget", args, timeoutMs: 600_000, onOutputLine: onLog, cancellationToken: ct);
+    }
+
     /// <summary>
     /// Locale-independent winget table parser (works on English, Polish, German, French, etc. Windows locales!).
     /// Detects column offsets directly from the header line above the '----' divider.
