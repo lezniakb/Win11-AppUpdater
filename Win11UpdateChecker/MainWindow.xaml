@@ -122,6 +122,20 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
+                                <TextBlock Text="🚀  Install Me" VerticalAlignment="Center" />
+                                <Border Grid.Column="1" Background="{DynamicResource InfoSoftBrush}" CornerRadius="10" Padding="7,1" Margin="8,0,0,0">
+                                    <TextBlock Text="{Binding InstallMeTotalCount}" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource InfoBrush}" />
+                                </Border>
+                            </Grid>
+                        </RadioButton>
+
+                        <RadioButton Style="{StaticResource NavItemStyle}" GroupName="MainNav"
+                                     IsChecked="{Binding SelectedTabIndex, Converter={StaticResource TabChecked}, ConverterParameter=6}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
                                 <TextBlock Text="🧩  Runtimes &amp; SDKs" VerticalAlignment="Center" />
                                 <Border Grid.Column="1" Background="{DynamicResource SuccessSoftBrush}" CornerRadius="10" Padding="7,1" Margin="8,0,0,0">
                                     <TextBlock Text="{Binding RuntimesTotalCount}" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource SuccessBrush}" />
@@ -130,7 +144,7 @@
                         </RadioButton>
 
                         <RadioButton Style="{StaticResource NavItemStyle}" GroupName="MainNav"
-                                     IsChecked="{Binding SelectedTabIndex, Converter={StaticResource TabChecked}, ConverterParameter=6}">
+                                     IsChecked="{Binding SelectedTabIndex, Converter={StaticResource TabChecked}, ConverterParameter=7}">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
@@ -144,14 +158,14 @@
                         </RadioButton>
 
                         <RadioButton Style="{StaticResource NavItemStyle}" GroupName="MainNav"
-                                     IsChecked="{Binding SelectedTabIndex, Converter={StaticResource TabChecked}, ConverterParameter=7}">
+                                     IsChecked="{Binding SelectedTabIndex, Converter={StaticResource TabChecked}, ConverterParameter=8}">
                             <TextBlock Text="💻  System Info" />
                         </RadioButton>
 
                         <Separator Margin="14,10" Background="{DynamicResource BorderBrushSubtle}" />
 
                         <RadioButton Style="{StaticResource NavItemStyle}" GroupName="MainNav"
-                                     IsChecked="{Binding SelectedTabIndex, Converter={StaticResource TabChecked}, ConverterParameter=8}">
+                                     IsChecked="{Binding SelectedTabIndex, Converter={StaticResource TabChecked}, ConverterParameter=9}">
                             <TextBlock Text="☰   Options" />
                         </RadioButton>
                     </StackPanel>
@@ -243,7 +257,7 @@
                                 <TextBlock Text="{Binding WindowsUpdatesCount}" FontSize="32" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,6,0,2" />
                                 <TextBlock Text="Excluded · Manual management only" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
                                 <Button Content="Inspect Read-Only →" Style="{StaticResource CompactButtonStyle}" HorizontalAlignment="Left" Margin="0,12,0,0"
-                                        Command="{Binding NavigateTabCommand}" CommandParameter="6" />
+                                        Command="{Binding NavigateTabCommand}" CommandParameter="7" />
                             </StackPanel>
                         </Border>
 
@@ -663,8 +677,111 @@
                     </DataGrid>
                 </Grid>
 
-                <!-- ========== TAB 5: RUNTIMES, LIBRARIES & SDKS ========== -->
+                <!-- ========== TAB 5: INSTALL ME (POST-FORMAT, UNMONITORED) ========== -->
                 <Grid Visibility="{Binding SelectedTabIndex, Converter={StaticResource TabVis}, ConverterParameter=5}">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Header -->
+                    <Grid Grid.Row="0" Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="Install Me (Post-Format Quick Installer)" FontSize="22" FontWeight="Bold" />
+                            <TextBlock FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,0">
+                                <Run Text="Everyday &amp; self-updating apps (Firefox, Brave, LibreWolf, Steam, Discord, Spotify, VS Code...) · " />
+                                <Run Text="{Binding InstallMeInstalledCount, Mode=OneWay}" FontWeight="SemiBold" />
+                                <Run Text=" / " />
+                                <Run Text="{Binding InstallMeTotalCount, Mode=OneWay}" FontWeight="SemiBold" />
+                                <Run Text=" installed" />
+                            </TextBlock>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Content="↻ Refresh Detection" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,0" Command="{Binding RefreshInstallMeCommand}" />
+                            <Button Content="⬇ Install Selected" Style="{StaticResource AccentButtonStyle}" Command="{Binding InstallSelectedInstallMeCommand}" />
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Info Notice Banner -->
+                    <Border Grid.Row="1" Background="{DynamicResource InfoSoftBrush}" BorderBrush="{DynamicResource InfoBrush}"
+                            BorderThickness="1" CornerRadius="8" Padding="12,8" Margin="0,0,0,10">
+                        <TextBlock FontSize="12.5" TextWrapping="Wrap"
+                                   Text="🚀 Built for fresh Windows 11 installs: apps installed from this tab are NOT added to your Monitored Applications list, keeping update monitoring clean while self-updating apps manage themselves." />
+                    </Border>
+
+                    <!-- Quick Presets Bar -->
+                    <Border Grid.Row="2" Style="{StaticResource CardBorderStyle}" Padding="10,8" Margin="0,0,0,10">
+                        <WrapPanel VerticalAlignment="Center">
+                            <TextBlock Text="Quick Select (missing only):" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                            <Button Content="🌐 Browsers (Firefox, Brave, LibreWolf)" Style="{StaticResource CompactButtonStyle}" Margin="0,0,6,0" Command="{Binding SelectBrowsersInstallMeCommand}" />
+                            <Button Content="🎮 Gaming Launchers &amp; Tools" Style="{StaticResource CompactButtonStyle}" Margin="0,0,6,0" Command="{Binding SelectGamingInstallMeCommand}" />
+                            <Button Content="🧰 Fresh Format Essentials" Style="{StaticResource CompactButtonStyle}" Margin="0,0,6,0" Command="{Binding SelectEssentialsInstallMeCommand}" />
+                            <Button Content="Deselect All" Style="{StaticResource CompactButtonStyle}" Command="{Binding DeselectAllInstallMeCommand}" />
+                        </WrapPanel>
+                    </Border>
+
+                    <!-- Filter & Search -->
+                    <Grid Grid.Row="3" Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="10" />
+                            <ColumnDefinition Width="225" />
+                            <ColumnDefinition Width="14" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox Grid.Column="0" Text="{Binding InstallMeSearchText, UpdateSourceTrigger=PropertyChanged}" ToolTip="Search browsers, launchers, Spotify, Discord, VS Code, VPNs, tools..." />
+                        <ComboBox Grid.Column="2" ItemsSource="{Binding InstallMeCategories}" SelectedItem="{Binding SelectedInstallMeCategory}" />
+                        <CheckBox Grid.Column="4" Content="Not Installed Only" IsChecked="{Binding ShowOnlyMissingInstallMe}" />
+                    </Grid>
+
+                    <!-- Install Me DataGrid -->
+                    <DataGrid Grid.Row="4" ItemsSource="{Binding InstallMeView}" IsReadOnly="False">
+                        <DataGrid.Columns>
+                            <DataGridCheckBoxColumn Header="Install" Binding="{Binding IsSelected, UpdateSourceTrigger=PropertyChanged}" Width="58" />
+                            <DataGridTemplateColumn Header="Application" SortMemberPath="Name" SortDirection="Ascending" Width="1.9*" IsReadOnly="True">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <StackPanel VerticalAlignment="Center" ToolTip="{Binding Description}">
+                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13" />
+                                            <TextBlock Text="{Binding Description}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTextColumn Header="Category" Binding="{Binding Category}" Width="170" IsReadOnly="True" />
+                            <DataGridTextColumn Header="Status" Binding="{Binding StatusLabel}" Width="95" IsReadOnly="True" />
+                            <DataGridTextColumn Header="Updates" Binding="{Binding UpdateBehaviorLabel}" Width="125" IsReadOnly="True" />
+                            <DataGridTextColumn Header="Winget ID" Binding="{Binding WingetId}" Width="1.3*" IsReadOnly="True" />
+                            <DataGridTemplateColumn Header="Action" Width="140" IsReadOnly="True">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Orientation="Horizontal">
+                                            <Button Content="{Binding ActionButtonText}"
+                                                    Style="{StaticResource CompactAccentButtonStyle}"
+                                                    Margin="0,0,6,0"
+                                                    Command="{Binding DataContext.InstallSingleInstallMeCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}" />
+                                            <Button Content="↗" ToolTip="Open official website"
+                                                    Style="{StaticResource CompactButtonStyle}"
+                                                    Command="{Binding DataContext.OpenUrlCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding HomepageUrl}" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Grid>
+
+                <!-- ========== TAB 6: RUNTIMES, LIBRARIES & SDKS ========== -->
+                <Grid Visibility="{Binding SelectedTabIndex, Converter={StaticResource TabVis}, ConverterParameter=6}">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
@@ -763,8 +880,8 @@
                     </DataGrid>
                 </Grid>
 
-                <!-- ========== TAB 6: WINDOWS 11 OS UPDATES (READ-ONLY) ========== -->
-                <Grid Visibility="{Binding SelectedTabIndex, Converter={StaticResource TabVis}, ConverterParameter=6}">
+                <!-- ========== TAB 7: WINDOWS 11 OS UPDATES (READ-ONLY) ========== -->
+                <Grid Visibility="{Binding SelectedTabIndex, Converter={StaticResource TabVis}, ConverterParameter=7}">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
@@ -842,8 +959,8 @@
                     </DataGrid>
                 </Grid>
 
-                <!-- ========== TAB 7: SYSTEM INFORMATION ========== -->
-                <Grid Visibility="{Binding SelectedTabIndex, Converter={StaticResource TabVis}, ConverterParameter=7}">
+                <!-- ========== TAB 8: SYSTEM INFORMATION ========== -->
+                <Grid Visibility="{Binding SelectedTabIndex, Converter={StaticResource TabVis}, ConverterParameter=8}">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
@@ -897,8 +1014,8 @@
                     </ScrollViewer>
                 </Grid>
 
-                <!-- ========== TAB 8: OPTIONS ========== -->
-                <Grid Visibility="{Binding SelectedTabIndex, Converter={StaticResource TabVis}, ConverterParameter=8}">
+                <!-- ========== TAB 9: OPTIONS ========== -->
+                <Grid Visibility="{Binding SelectedTabIndex, Converter={StaticResource TabVis}, ConverterParameter=9}">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />

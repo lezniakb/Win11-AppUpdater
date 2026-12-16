@@ -24,6 +24,7 @@ public sealed class MainViewModel : ObservableObject
     private readonly CatalogService _catalogService;
     private readonly SystemInfoService _systemInfoService;
     private readonly RuntimeCatalogService _runtimeCatalogService;
+    private readonly InstallMeCatalogService _installMeCatalogService;
 
     private List<RegistryAppRecord> _cachedRegistryApps = new();
     private List<WingetPackageInfo> _cachedWingetInstalled = new();
@@ -65,6 +66,12 @@ public sealed class MainViewModel : ObservableObject
     private bool _showOnlyMissingRuntimes;
     private bool _runtimesDetectedOnce;
 
+    // Install Me (Post-Format, unmonitored) filters
+    private string _installMeSearchText = string.Empty;
+    private string _selectedInstallMeCategory = "All Categories";
+    private bool _showOnlyMissingInstallMe;
+    private bool _installMeDetectedOnce;
+
     public Window? OwnerWindow { get; set; }
 
     public AppSettings Settings { get; private set; }
@@ -75,6 +82,7 @@ public sealed class MainViewModel : ObservableObject
     public ObservableCollection<WindowsUpdateEntry> WindowsUpdateHistory { get; } = new();
     public ObservableCollection<CatalogApp> CatalogApps { get; } = new();
     public ObservableCollection<RecommendedAppItem> RecommendedApps { get; } = new();
+    public ObservableCollection<InstallMeItem> InstallMeApps { get; } = new();
     public ObservableCollection<RuntimeLibraryItem> RuntimeLibraries { get; } = new();
     public ObservableCollection<SystemInfoSection> SystemInfoSections { get; } = new();
     public ObservableCollection<LogEntry> ActivityLogs { get; } = new();
@@ -87,11 +95,13 @@ public sealed class MainViewModel : ObservableObject
     public ICollectionView CatalogView { get; }
     public ICollectionView ActionableAppsView { get; }
     public ICollectionView RecommendedView { get; }
+    public ICollectionView InstallMeView { get; }
     public ICollectionView RuntimesView { get; }
     public ICollectionView LogsView { get; }
 
     public string[] AllCategories => CatalogService.Categories;
     public string[] RuntimeCategories => RuntimeCatalogService.Categories;
+    public string[] InstallMeCategories => InstallMeCatalogService.Categories;
     public string[] AppStatusFilters { get; } = { "All Statuses", "Update Available", "Not Installed", "Up to Date", "Manual Check", "Error" };
     public AppThemeMode[] ThemeModes { get; } = { AppThemeMode.Dark, AppThemeMode.Light, AppThemeMode.System };
 
@@ -110,9 +120,11 @@ public sealed class MainViewModel : ObservableObject
             {
                 if (value == 4 && _cachedRegistryApps.Count == 0)
                     _ = SyncRecommendedStateAsync(forceFreshRegistry: true);
-                else if (value == 5 && !_runtimesDetectedOnce)
+                else if (value == 5 && !_installMeDetectedOnce)
+                    _ = RefreshInstallMeDetectionAsync();
+                else if (value == 6 && !_runtimesDetectedOnce)
                     _ = RefreshRuntimesDetectionAsync();
-                else if (value == 7 && SystemInfoSections.Count == 0)
+                else if (value == 8 && SystemInfoSections.Count == 0)
                     _ = RefreshSystemInfoAsync();
             }
         }
@@ -197,10 +209,16 @@ public sealed class MainViewModel : ObservableObject
     public int RecommendedTotalCount => RecommendedApps.Count;
     public int RuntimesInstalledCount => RuntimeLibraries.Count(r => r.IsInstalled);
     public int RuntimesTotalCount => RuntimeLibraries.Count;
+    public int InstallMeInstalledCount => InstallMeApps.Count(i => i.IsInstalled);
+    public int InstallMeTotalCount => InstallMeApps.Count;
 
     public string RuntimeSearchText { get => _runtimeSearchText; set { if (SetProperty(ref _runtimeSearchText, value)) RuntimesView.Refresh(); } }
     public string SelectedRuntimeCategory { get => _selectedRuntimeCategory; set { if (SetProperty(ref _selectedRuntimeCategory, value)) RuntimesView.Refresh(); } }
     public bool ShowOnlyMissingRuntimes { get => _showOnlyMissingRuntimes; set { if (SetProperty(ref _showOnlyMissingRuntimes, value)) RuntimesView.Refresh(); } }
+
+    public string InstallMeSearchText { get => _installMeSearchText; set { if (SetProperty(ref _installMeSearchText, value)) InstallMeView.Refresh(); } }
+    public string SelectedInstallMeCategory { get => _selectedInstallMeCategory; set { if (SetProperty(ref _selectedInstallMeCategory, value)) InstallMeView.Refresh(); } }
+    public bool ShowOnlyMissingInstallMe { get => _showOnlyMissingInstallMe; set { if (SetProperty(ref _showOnlyMissingInstallMe, value)) InstallMeView.Refresh(); } }
 
     // Filters
     public string AppSearchText { get => _appSearchText; set { if (SetProperty(ref _appSearchText, value)) AppsView.Refresh(); } }
@@ -387,6 +405,15 @@ public sealed class MainViewModel : ObservableObject
     public RelayCommand SelectDevRuntimesCommand { get; }
     public RelayCommand DeselectAllRuntimesCommand { get; }
 
+    // Install Me (Post-Format, unmonitored) commands
+    public AsyncRelayCommand RefreshInstallMeCommand { get; }
+    public AsyncRelayCommand InstallSelectedInstallMeCommand { get; }
+    public AsyncRelayCommand InstallSingleInstallMeCommand { get; }
+    public RelayCommand SelectBrowsersInstallMeCommand { get; }
+    public RelayCommand SelectGamingInstallMeCommand { get; }
+    public RelayCommand SelectEssentialsInstallMeCommand { get; }
+    public RelayCommand DeselectAllInstallMeCommand { get; }
+
     public RelayCommand AddCustomAppCommand { get; }
     public RelayCommand CancelScanCommand { get; }
     public RelayCommand ToggleLogDrawerCommand { get; }
@@ -448,6 +475,7 @@ public sealed class MainViewModel : ObservableObject
         _catalogService = new CatalogService();
         _systemInfoService = new SystemInfoService();
         _runtimeCatalogService = new RuntimeCatalogService();
+        _installMeCatalogService = new InstallMeCatalogService();
 
         IsAdministrator = CheckIsAdministrator();
         WindowsVersionLabel = $"Windows 11 (Build {Environment.OSVersion.Version.Build})";
@@ -483,6 +511,10 @@ public sealed class MainViewModel : ObservableObject
         RecommendedView = CollectionViewSource.GetDefaultView(RecommendedApps);
         RecommendedView.SortDescriptions.Add(new SortDescription(nameof(RecommendedAppItem.Name), ListSortDirection.Ascending));
 
+        InstallMeView = CollectionViewSource.GetDefaultView(InstallMeApps);
+        InstallMeView.Filter = FilterInstallMe;
+        InstallMeView.SortDescriptions.Add(new SortDescription(nameof(InstallMeItem.Name), ListSortDirection.Ascending));
+
         RuntimesView = CollectionViewSource.GetDefaultView(RuntimeLibraries);
         RuntimesView.Filter = FilterRuntime;
         RuntimesView.SortDescriptions.Add(new SortDescription(nameof(RuntimeLibraryItem.Name), ListSortDirection.Ascending));
@@ -515,6 +547,14 @@ public sealed class MainViewModel : ObservableObject
         SelectJavaDotNetRuntimesCommand = new RelayCommand(() => { foreach (var r in RuntimeLibraries) r.IsSelected = r.IsJavaDotNetEssential && !r.IsInstalled; });
         SelectDevRuntimesCommand = new RelayCommand(() => { foreach (var r in RuntimeLibraries) r.IsSelected = r.IsDevEssential && !r.IsInstalled; });
         DeselectAllRuntimesCommand = new RelayCommand(() => { foreach (var r in RuntimeLibraries) r.IsSelected = false; });
+
+        RefreshInstallMeCommand = new AsyncRelayCommand(RefreshInstallMeDetectionAsync);
+        InstallSelectedInstallMeCommand = new AsyncRelayCommand(InstallSelectedInstallMeAsync);
+        InstallSingleInstallMeCommand = new AsyncRelayCommand(async p => { if (p is InstallMeItem item) await InstallSingleInstallMeAsync(item); });
+        SelectBrowsersInstallMeCommand = new RelayCommand(() => { foreach (var i in InstallMeApps) i.IsSelected = i.IsBrowserPreset && !i.IsInstalled; });
+        SelectGamingInstallMeCommand = new RelayCommand(() => { foreach (var i in InstallMeApps) i.IsSelected = i.IsGamingPreset && !i.IsInstalled; });
+        SelectEssentialsInstallMeCommand = new RelayCommand(() => { foreach (var i in InstallMeApps) i.IsSelected = i.IsEssentialsPreset && !i.IsInstalled; });
+        DeselectAllInstallMeCommand = new RelayCommand(() => { foreach (var i in InstallMeApps) i.IsSelected = false; });
 
         AddCustomAppCommand = new RelayCommand(OpenCustomAppDialog);
         CancelScanCommand = new RelayCommand(() => { _activeScanCts?.Cancel(); StatusMessage = "Cancelling active scan..."; });
@@ -635,6 +675,10 @@ public sealed class MainViewModel : ObservableObject
         RuntimeLibraries.Clear();
         foreach (var rt in _runtimeCatalogService.GetCatalog())
             RuntimeLibraries.Add(rt);
+
+        InstallMeApps.Clear();
+        foreach (var im in _installMeCatalogService.GetCatalog())
+            InstallMeApps.Add(im);
 
         RebuildRecommendedApps();
         SyncCatalogState();
@@ -2114,6 +2158,170 @@ public sealed class MainViewModel : ObservableObject
         return true;
     }
 
+    private async Task RefreshInstallMeDetectionAsync()
+    {
+        try
+        {
+            StatusMessage = "Checking which post-format apps are already installed...";
+            if (_cachedRegistryApps.Count == 0)
+                _cachedRegistryApps = await Task.Run(() => _discoveryService.ReadRegistryApps());
+
+            var wingetMap = _cachedWingetInstalled
+                .GroupBy(w => w.Id, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+            await Task.Run(() => _installMeCatalogService.DetectInstalledItems(InstallMeApps, _cachedRegistryApps, wingetMap));
+            _installMeDetectedOnce = true;
+            InstallMeView.Refresh();
+            NotifyCountersChanged();
+            StatusMessage = $"Install Me scan complete — {InstallMeInstalledCount} of {InstallMeTotalCount} already installed.";
+            Log("INFO", "InstallMe", StatusMessage);
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Install Me detection error: {ex.Message}";
+            Log("ERROR", "InstallMe", DiagnosticLogger.FormatException(ex));
+        }
+    }
+
+    private async Task InstallSingleInstallMeAsync(InstallMeItem item)
+    {
+        if (item.IsBusy) return;
+        if (string.IsNullOrWhiteSpace(item.WingetId))
+        {
+            ProcessRunner.OpenUrl(item.HomepageUrl);
+            return;
+        }
+
+        var confirm = System.Windows.MessageBox.Show(
+            OwnerWindow,
+            $"Install '{item.Name}' via winget ({item.WingetId})?\n\nNote: This app will NOT be added to your Monitored Applications list.",
+            "Install Application",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question);
+
+        if (confirm != MessageBoxResult.Yes) return;
+
+        var (ok, msg) = await ExecuteInstallMeCoreAsync(item);
+        _cachedRegistryApps = await Task.Run(() => _discoveryService.ReadRegistryApps());
+        await RefreshInstallMeDetectionAsync();
+
+        if (ok)
+            System.Windows.MessageBox.Show(OwnerWindow, msg, "Installation Complete", MessageBoxButton.OK, MessageBoxImage.Information);
+        else
+            ShowErrorDialog($"Install Failed: {item.Name}", $"Could not install {item.Name}.", msg);
+    }
+
+    private async Task InstallSelectedInstallMeAsync()
+    {
+        var selected = InstallMeApps.Where(i => i.IsSelected).ToList();
+        if (selected.Count == 0)
+        {
+            System.Windows.MessageBox.Show(OwnerWindow, "Check one or more apps (or click a quick preset like Browsers or Fresh Format Essentials) first.", "Nothing Selected", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var listText = string.Join("\n", selected.Select(i => $"• {i.Name} ({i.WingetId})"));
+        var confirm = System.Windows.MessageBox.Show(
+            OwnerWindow,
+            $"Ready to install {selected.Count} app(s) via winget:\n\n{listText}\n\nThese apps will NOT be added to your Monitored Applications list. Proceed?",
+            "Confirm Post-Format Batch Install",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question);
+
+        if (confirm != MessageBoxResult.Yes) return;
+
+        if (!PromptRestorePointIfConfigured($"Install Me ({selected.Count} apps)", isDriver: false, isSystemCritical: false))
+            return;
+
+        IsBusy = true;
+        int okCount = 0;
+        var failures = new List<string>();
+        try
+        {
+            for (int i = 0; i < selected.Count; i++)
+            {
+                var item = selected[i];
+                StatusMessage = $"Installing ({i + 1}/{selected.Count}): {item.Name}...";
+                var (ok, msg) = await ExecuteInstallMeCoreAsync(item);
+                if (ok) okCount++;
+                else failures.Add($"=== {item.Name} ===\n{msg}");
+            }
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+
+        _cachedRegistryApps = await Task.Run(() => _discoveryService.ReadRegistryApps());
+        await RefreshInstallMeDetectionAsync();
+
+        if (failures.Count == 0)
+            System.Windows.MessageBox.Show(OwnerWindow, $"All {okCount} selected app(s) installed cleanly!", "Install Me Complete", MessageBoxButton.OK, MessageBoxImage.Information);
+        else
+            ShowErrorDialog("Batch Install Completed With Issues", $"{okCount}/{selected.Count} succeeded; {failures.Count} failed.", string.Join("\n\n", failures));
+    }
+
+    private async Task<(bool Success, string Message)> ExecuteInstallMeCoreAsync(InstallMeItem item)
+    {
+        item.IsBusy = true;
+        item.StatusMessage = "Installing...";
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(item.WingetId) && _wingetService.IsAvailable)
+            {
+                var res = await _wingetService.InstallPackageAsync(item.WingetId, customLocation: null, onLog: l => Log("INFO", item.Name, l));
+                if (res.ExitCode is 0 or 3010 or WingetService.ExitCodeNoApplicableUpdate)
+                {
+                    if (Settings.CreateDesktopShortcutsForApps)
+                    {
+                        var tempEntry = new AppEntry
+                        {
+                            Name = item.Name,
+                            Description = item.Description,
+                            ExecutableName = item.ExecutableName,
+                            DefaultFolderName = CatalogService.SanitizeFolderName(item.Name)
+                        };
+                        AppInstallerService.TryCreateDesktopShortcut(tempEntry, null, l => Log("INFO", "DesktopShortcut", l));
+                    }
+
+                    item.IsInstalled = true;
+                    item.IsSelected = false;
+                    item.StatusMessage = "Installed";
+                    return (true, $"{item.Name} installed successfully (not added to Monitored Apps).");
+                }
+                item.StatusMessage = "Failed";
+                return (false, DiagnosticLogger.FormatProcessFailure("winget", $"install --id \"{item.WingetId}\" -e", res));
+            }
+
+            ProcessRunner.OpenUrl(item.HomepageUrl);
+            item.StatusMessage = "Opened official page";
+            return (true, $"Opened official website for {item.Name}.");
+        }
+        finally
+        {
+            item.IsBusy = false;
+        }
+    }
+
+    private bool FilterInstallMe(object obj)
+    {
+        if (obj is not InstallMeItem i) return false;
+        if (ShowOnlyMissingInstallMe && i.IsInstalled) return false;
+        if (SelectedInstallMeCategory != "All Categories" && !i.Category.Equals(SelectedInstallMeCategory, StringComparison.OrdinalIgnoreCase))
+            return false;
+        if (!string.IsNullOrWhiteSpace(InstallMeSearchText))
+        {
+            var q = InstallMeSearchText.Trim();
+            return i.Name.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                   i.Description.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                   i.Tags.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                   i.Category.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                   (i.WingetId?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false);
+        }
+        return true;
+    }
+
     private async Task RefreshRuntimesDetectionAsync()
     {
         try
@@ -2371,6 +2579,8 @@ public sealed class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(RecommendedTotalCount));
         OnPropertyChanged(nameof(RuntimesInstalledCount));
         OnPropertyChanged(nameof(RuntimesTotalCount));
+        OnPropertyChanged(nameof(InstallMeInstalledCount));
+        OnPropertyChanged(nameof(InstallMeTotalCount));
     }
 
     public void Log(string level, string source, string message)
