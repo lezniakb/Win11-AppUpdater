@@ -32,6 +32,9 @@ public sealed class RecommendedAppItem : ObservableObject
     public bool IsBrowserPreset { get; set; }
     public bool IsGamingPreset { get; set; }
     public bool IsEssentialsPreset { get; set; }
+    public string? ManualInstallBadge { get; set; }
+    public string? ManualInstallNote { get; set; }
+    public bool HasManualInstallBadge => !string.IsNullOrWhiteSpace(ManualInstallBadge);
 
     public bool IsSelected { get => _isSelected; set => SetProperty(ref _isSelected, value); }
 
@@ -54,12 +57,14 @@ public sealed class RecommendedAppItem : ObservableObject
     public bool IsBusy { get => _isBusy; set => SetProperty(ref _isBusy, value); }
 
     public string StatusBadge => IsInstalled ? "Installed" : "Available";
-    public string ActionButtonText => IsInstalled ? "Reinstall" : "Install";
-    public string InstallModeLabel => IsSystemService
-        ? "Windows Service / Runtime (Native)"
-        : IsPortable
-            ? "Portable → C:\\Tools"
-            : "Install → C:\\Tools";
+    public string ActionButtonText => HasManualInstallBadge ? "💾 Reminder" : (IsInstalled ? "Reinstall" : "Install");
+    public string InstallModeLabel => HasManualInstallBadge
+        ? "💾 External Disk (Manual)"
+        : IsSystemService
+            ? "Windows Service / Runtime (Native)"
+            : IsPortable
+                ? "Portable → C:\\Tools"
+                : "Install → C:\\Tools";
 
     public string SourceSummary => IsSystemService
         ? (!string.IsNullOrWhiteSpace(SystemInstallCommand) ? $"Windows Service ({SystemInstallCommand})" : $"System Runtime ({WingetId})")
@@ -100,12 +105,17 @@ public sealed class RecommendedAppItem : ObservableObject
             IsSystemService = IsSystemService,
             SystemInstallCommand = SystemInstallCommand,
             SystemInstallArgs = SystemInstallArgs,
-            UpdateMethod = UpdateMethod
+            ManualInstallBadge = ManualInstallBadge,
+            ManualInstallNote = ManualInstallNote,
+            UpdateMethod = HasManualInstallBadge ? AppUpdateMethod.ManualDownload : UpdateMethod
         };
     }
 
     public string GetDefaultTargetPath(string portableRoot)
     {
+        if (HasManualInstallBadge)
+            return "External Disk (Install Supporter Ed. manually)";
+
         if (IsSystemService)
             return !string.IsNullOrWhiteSpace(SystemInstallCommand)
                 ? $"Windows Service ({SystemInstallCommand})"

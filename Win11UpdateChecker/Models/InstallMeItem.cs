@@ -34,6 +34,9 @@ public sealed class InstallMeItem : ObservableObject
     public bool IsBrowserPreset { get; set; }
     public bool IsGamingPreset { get; set; }
     public bool IsEssentialsPreset { get; set; }
+    public string? ManualInstallBadge { get; set; }
+    public string? ManualInstallNote { get; set; }
+    public bool HasManualInstallBadge => !string.IsNullOrWhiteSpace(ManualInstallBadge);
 
     [JsonIgnore]
     public bool IsSelected { get => _isSelected; set => SetProperty(ref _isSelected, value); }
@@ -124,7 +127,11 @@ public sealed class InstallMeItem : ObservableObject
             IsSystemService = IsSystemService,
             SystemInstallCommand = SystemInstallCommand,
             SystemInstallArgs = SystemInstallArgs,
-            UpdateMethod = IsPortable && !string.IsNullOrWhiteSpace(GithubRepo)
+            ManualInstallBadge = ManualInstallBadge,
+            ManualInstallNote = ManualInstallNote,
+            UpdateMethod = HasManualInstallBadge
+                ? AppUpdateMethod.ManualDownload
+                : IsPortable && !string.IsNullOrWhiteSpace(GithubRepo)
                 ? (GithubAssetPattern?.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) == true ? AppUpdateMethod.GitHubPortableExe : AppUpdateMethod.GitHubPortableZip)
                 : !string.IsNullOrWhiteSpace(WingetId)
                     ? AppUpdateMethod.Winget

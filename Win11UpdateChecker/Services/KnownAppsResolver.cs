@@ -219,6 +219,14 @@ public static class KnownAppsResolver
             app.VersionArguments = sig.VersionArgs;
             changed = true;
         }
+
+        // Preserve user's FreeFileSync Supporter Edition (installed manually from external disk; self-updating)
+        if (sig.MatchPattern.Equals("freefilesync", StringComparison.OrdinalIgnoreCase))
+        {
+            app.ManualInstallBadge ??= "💾 External Disk (Supporter Ed.)";
+            app.ManualInstallNote ??= "Install FreeFileSync Supporter Edition manually from your external disk. Once installed, Supporter Edition updates itself automatically — do not overwrite it with the free installer.";
+            app.UpdateMethod = AppUpdateMethod.ManualDownload;
+        }
         if (string.IsNullOrWhiteSpace(app.HomepageUrl) && !string.IsNullOrWhiteSpace(sig.HomepageUrl))
         {
             app.HomepageUrl = sig.HomepageUrl;

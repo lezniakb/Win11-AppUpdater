@@ -92,6 +92,10 @@ public sealed class AppEntry : ObservableObject
     public string? SelfUpdateArgs { get => _selfUpdateArgs; set => SetProperty(ref _selfUpdateArgs, value); }
     public string? SystemInstallCommand { get; set; }
     public string? SystemInstallArgs { get; set; }
+    public string? ManualInstallBadge { get; set; }
+    public string? ManualInstallNote { get; set; }
+    [JsonIgnore]
+    public bool HasManualInstallBadge => !string.IsNullOrWhiteSpace(ManualInstallBadge);
 
     [JsonIgnore]
     public string? InstalledVersion
@@ -274,16 +278,18 @@ public sealed class AppEntry : ObservableObject
             : "Pin app at current version (ignore updates & exclude from Update All)";
 
     [JsonIgnore]
-    public string ActionButtonText => Status switch
-    {
-        AppUpdateStatus.UpdateAvailable => "Update",
-        AppUpdateStatus.Pinned => "Unpin",
-        AppUpdateStatus.NotInstalled => "Install & Setup",
-        AppUpdateStatus.UpToDate => "Reinstall",
-        AppUpdateStatus.NoFeedFound => "Open Site",
-        AppUpdateStatus.Checking => "Checking...",
-        _ => "Check"
-    };
+    public string ActionButtonText => HasManualInstallBadge
+        ? "💾 Manual"
+        : Status switch
+        {
+            AppUpdateStatus.UpdateAvailable => "Update",
+            AppUpdateStatus.Pinned => "Unpin",
+            AppUpdateStatus.NotInstalled => "Install & Setup",
+            AppUpdateStatus.UpToDate => "Reinstall",
+            AppUpdateStatus.NoFeedFound => "Open Site",
+            AppUpdateStatus.Checking => "Checking...",
+            _ => "Check"
+        };
 
     [JsonIgnore]
     public string StatusLabel => Status switch

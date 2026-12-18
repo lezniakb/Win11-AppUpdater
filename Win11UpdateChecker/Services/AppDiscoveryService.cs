@@ -165,7 +165,19 @@ public sealed class AppDiscoveryService
         new AppEntry { Id = "7zip", Name = "7-Zip", Category = "Utilities", Description = "High compression ratio file archiver.", WingetId = "7zip.7zip", RegistryMatchName = "7-Zip", HomepageUrl = "https://www.7-zip.org/", DefaultFolderName = "7-Zip" },
         new AppEntry { Id = "git", Name = "Git", Category = "Utilities", Description = "Distributed version control system.", WingetId = "Git.Git", GithubRepo = "git-for-windows/git", RegistryMatchName = "Git", ExecutableName = "git.exe", VersionArguments = "--version", HomepageUrl = "https://git-scm.com/", DefaultFolderName = "Git" },
         new AppEntry { Id = "filezilla", Name = "FileZilla", Category = "Utilities", Description = "Fast cross-platform FTP/SFTP client.", RegistryMatchName = "FileZilla", HomepageUrl = "https://filezilla-project.org/download.php?type=client", DefaultFolderName = "FileZilla" },
-        new AppEntry { Id = "freefilesync", Name = "FreeFileSync", Category = "Utilities", Description = "Folder comparison and synchronization software.", RegistryMatchName = "FreeFileSync", HomepageUrl = "https://freefilesync.org/download.php", DefaultFolderName = "FreeFileSync" },
+        new AppEntry
+        {
+            Id = "freefilesync",
+            Name = "FreeFileSync",
+            Category = "Utilities",
+            Description = "Folder comparison and synchronization software (install Supporter Edition manually from external disk; self-updating).",
+            RegistryMatchName = "FreeFileSync",
+            HomepageUrl = "https://freefilesync.org/download.php",
+            DefaultFolderName = "FreeFileSync",
+            UpdateMethod = AppUpdateMethod.ManualDownload,
+            ManualInstallBadge = "💾 External Disk (Supporter Ed.)",
+            ManualInstallNote = "Install FreeFileSync Supporter Edition manually from your external disk. Once installed, Supporter Edition updates itself automatically — do not overwrite it with the free installer."
+        },
         new AppEntry { Id = "irfanview", Name = "IrfanView", Category = "Video & Encoding", Description = "Fast, compact image viewer and converter.", WingetId = "IrfanSkiljan.IrfanView", RegistryMatchName = "IrfanView", HomepageUrl = "https://www.irfanview.com/", DefaultFolderName = "IrfanView" },
         new AppEntry { Id = "gpuz", Name = "GPU-Z", Category = "GPU Monitoring", Description = "Lightweight utility providing detailed graphics card telemetry.", WingetId = "TechPowerUp.GPU-Z", RegistryMatchName = "GPU-Z", HomepageUrl = "https://www.techpowerup.com/gpuz/", DefaultFolderName = "GPU-Z" },
         new AppEntry { Id = "msi-afterburner", Name = "MSI Afterburner", Category = "GPU Monitoring", Description = "GPU overclocking, fan control, and OSD monitoring tool.", WingetId = "Guru3D.Afterburner", RegistryMatchName = "MSI Afterburner", HomepageUrl = "https://www.msi.com/Landing/afterburner/", DefaultFolderName = "MSIAfterburner" },

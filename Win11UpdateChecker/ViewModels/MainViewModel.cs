@@ -1086,6 +1086,8 @@ public sealed class MainViewModel : ObservableObject
                 IsSystemService = a.IsSystemService,
                 SystemInstallCommand = a.SystemInstallCommand,
                 SystemInstallArgs = a.SystemInstallArgs,
+                ManualInstallBadge = a.ManualInstallBadge,
+                ManualInstallNote = a.ManualInstallNote,
                 DefaultFolderName = a.DefaultFolderName,
                 UpdateMethod = a.UpdateMethod,
                 IsBrowserPreset = isBrowserPreset,
@@ -1572,6 +1574,13 @@ public sealed class MainViewModel : ObservableObject
     {
         if (app.IsBusy) return;
 
+        // Case -1: External-disk manual edition (e.g., FreeFileSync Supporter Edition) -> show reminder dialog instead of overwriting!
+        if (app.HasManualInstallBadge)
+        {
+            ShowManualExternalInstallReminder(app.Name, app.ManualInstallNote, app.InstallPath);
+            return;
+        }
+
         // Case 0: Unlisted app with no automated feed -> open its homepage or web search
         if (app.Status == AppUpdateStatus.NoFeedFound)
         {
@@ -1944,11 +1953,31 @@ public sealed class MainViewModel : ObservableObject
             return;
         }
 
+        var manualExternal = selected.Where(s => s.HasManualInstallBadge).ToList();
+        var autoSelected = selected.Where(s => !s.HasManualInstallBadge).ToList();
+
+        if (autoSelected.Count == 0 && manualExternal.Count > 0)
+        {
+            var noteList = string.Join("\n\n", manualExternal.Select(m => $"• {m.Name} ({m.ManualInstallBadge}):\n  {m.ManualInstallNote}"));
+            System.Windows.MessageBox.Show(
+                OwnerWindow,
+                $"The selected app(s) are marked for manual installation from your external disk and will NOT be downloaded automatically:\n\n{noteList}",
+                "Manual External Disk Install Reminder",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+            foreach (var m in manualExternal) m.IsSelected = false;
+            return;
+        }
+
         var root = string.IsNullOrWhiteSpace(Settings.DefaultPortableRoot) ? @"C:\Tools" : Settings.DefaultPortableRoot;
-        var summaryList = string.Join("\n", selected.Select(s => $"• {s.Name}  →  {s.GetDefaultTargetPath(root)}"));
+        var summaryList = string.Join("\n", autoSelected.Select(s => $"• {s.Name}  →  {s.GetDefaultTargetPath(root)}"));
+        var manualReminderBanner = manualExternal.Count > 0
+            ? $"\n\n💾 Skipped for manual external disk install:\n{string.Join("\n", manualExternal.Select(m => $"• {m.Name} — {m.ManualInstallBadge}"))}"
+            : string.Empty;
+
         var confirm = System.Windows.MessageBox.Show(
             OwnerWindow,
-            $"Ready to download & install {selected.Count} application(s):\n\n{summaryList}\n\nPortable & installable apps target {root}\\<AppName> (with native fallback if an installer rejects custom folders), services install natively, Start Menu Programs + Desktop shortcuts are created, and every installed app is added to Monitored Applications. Proceed?",
+            $"Ready to download & install {autoSelected.Count} application(s):\n\n{summaryList}{manualReminderBanner}\n\nPortable & installable apps target {root}\\<AppName> (with native fallback if an installer rejects custom folders), services install natively, Start Menu Programs + Desktop shortcuts are created, and every installed app is added to Monitored Applications. Proceed?",
             "Confirm App Installation",
             MessageBoxButton.YesNo,
             MessageBoxImage.Question);
@@ -1956,22 +1985,22 @@ public sealed class MainViewModel : ObservableObject
         if (confirm != MessageBoxResult.Yes)
             return;
 
-        bool anyCritical = selected.Any(s => s.IsSystemCritical);
-        if (!PromptRestorePointIfConfigured($"Recommended Setup ({selected.Count} apps)", isDriver: false, isSystemCritical: anyCritical))
+        bool anyCritical = autoSelected.Any(s => s.IsSystemCritical);
+        if (!PromptRestorePointIfConfigured($"Recommended Setup ({autoSelected.Count} apps)", isDriver: false, isSystemCritical: anyCritical))
             return;
 
         IsBusy = true;
         int okCount = 0;
-        BeginOperationProgress($"Installing {selected.Count} selected app(s)...", indeterminate: false);
+        BeginOperationProgress($"Installing {autoSelected.Count} selected app(s)...", indeterminate: false);
         try
         {
-            for (int i = 0; i < selected.Count; i++)
+            for (int i = 0; i < autoSelected.Count; i++)
             {
-                var item = selected[i];
-                ReportStepProgress(i, selected.Count, $"Installing {item.Name}...");
+                var item = autoSelected[i];
+                ReportStepProgress(i, autoSelected.Count, $"Installing {item.Name}...");
                 var ok = await InstallRecommendedCoreAsync(item, isBatch: true);
                 if (ok) okCount++;
-                ReportStepProgress(i + 1, selected.Count, $"Completed {item.Name}");
+                ReportStepProgress(i + 1, autoSelected.Count, $"Completed {item.Name}");
             }
         }
         finally
@@ -1980,14 +2009,26 @@ public sealed class MainViewModel : ObservableObject
             IsBusy = false;
         }
 
-        StatusMessage = $"Recommended Setup complete: {okCount}/{selected.Count} installed.";
+        foreach (var m in manualExternal) m.IsSelected = false;
+
+        var postManualNote = manualExternal.Count > 0
+            ? $"\n\n💾 Reminder — install manually from your external disk:\n{string.Join("\n", manualExternal.Select(m => $"• {m.Name}: {m.ManualInstallNote}"))}"
+            : string.Empty;
+
+        StatusMessage = $"Recommended Setup complete: {okCount}/{autoSelected.Count} installed.";
         System.Windows.MessageBox.Show(OwnerWindow,
-            $"Recommended Setup finished: {okCount} of {selected.Count} applications installed.\n\nCheck the Activity Log for full details.",
+            $"Recommended Setup finished: {okCount} of {autoSelected.Count} applications installed.{postManualNote}\n\nCheck the Activity Log for full details.",
             "Recommended Setup Complete", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     private async Task InstallSingleRecommendedAsync(RecommendedAppItem item)
     {
+        if (item.HasManualInstallBadge)
+        {
+            ShowManualExternalInstallReminder(item.Name, item.ManualInstallNote, Directory.Exists(item.CurrentOrTargetFolder) ? item.CurrentOrTargetFolder : null);
+            return;
+        }
+
         var entry = MonitoredApps.FirstOrDefault(a => a.Id.Equals(item.Id, StringComparison.OrdinalIgnoreCase)) ?? item.ToAppEntry();
         if (entry.IsPortable && !string.IsNullOrWhiteSpace(entry.GithubRepo) && string.IsNullOrWhiteSpace(entry.DirectDownloadUrl))
         {
@@ -3653,6 +3694,22 @@ public sealed class MainViewModel : ObservableObject
         _settingsService.Save(Settings);
         Log("INFO", "ConfigBackup", StatusMessage);
         _ = ScanConfigBackupsAsync(silent: true);
+    }
+
+    private void ShowManualExternalInstallReminder(string appName, string? note, string? installedFolder)
+    {
+        var folderInfo = !string.IsNullOrWhiteSpace(installedFolder) && Directory.Exists(installedFolder)
+            ? $"\n\nCurrently detected at: {installedFolder}"
+            : "\n\nNot currently detected on this PC — connect your external disk to install.";
+
+        var msg = $"{appName} — Install Manually from External Disk\n\n" +
+                  $"{note ?? "This application should be installed manually from your external disk."}" +
+                  $"{folderInfo}\n\n" +
+                  "Note: Automated download is intentionally disabled so your Supporter Edition is never overwritten by the free edition. Your %APPDATA%\\FreeFileSync config can still be backed up and restored in the Config Backups tab.";
+
+        StatusMessage = $"Reminder: Install {appName} (Supporter Edition) manually from your external disk.";
+        Log("INFO", "ManualInstall", StatusMessage);
+        System.Windows.MessageBox.Show(OwnerWindow, msg, $"{appName} — External Disk Reminder", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     private void ShowManualExportGuide(ConfigBackupEntry entry)

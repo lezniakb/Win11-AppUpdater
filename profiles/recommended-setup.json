@@ -617,7 +617,7 @@
     "Id": "freefilesync",
     "Name": "FreeFileSync",
     "Category": "Utilities",
-    "Description": "Folder comparison and synchronization software.",
+    "Description": "Folder comparison and synchronization software — install Supporter Edition manually from external disk (auto-updates itself).",
     "RegistryMatchName": "FreeFileSync",
     "HomepageUrl": "https://freefilesync.org/download.php",
     "IsPortable": false,

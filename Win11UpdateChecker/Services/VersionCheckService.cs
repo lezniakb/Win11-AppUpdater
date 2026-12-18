@@ -49,6 +49,26 @@ public sealed class VersionCheckService
         KnownAppsResolver.EnrichApp(app);
 
         var wasInstalled = app.Status != AppUpdateStatus.NotInstalled && !string.IsNullOrWhiteSpace(app.InstalledVersion);
+
+        // External-disk / self-updating manual editions (e.g., FreeFileSync Supporter Edition)
+        // are kept visible with a clear badge and never overwritten via winget/free web installers.
+        if (app.HasManualInstallBadge)
+        {
+            if (wasInstalled)
+            {
+                app.Status = AppUpdateStatus.UpToDate;
+                app.LatestVersion = app.InstalledVersion;
+                app.StatusDetail = app.ManualInstallNote ?? "Self-updating edition — install manually from external disk if reinstalling.";
+            }
+            else
+            {
+                app.Status = AppUpdateStatus.NotInstalled;
+                app.LatestVersion = null;
+                app.StatusDetail = app.ManualInstallNote ?? "Install manually from external disk.";
+            }
+            return;
+        }
+
         app.Status = AppUpdateStatus.Checking;
         app.StatusDetail = "Checking remote feeds...";
 
