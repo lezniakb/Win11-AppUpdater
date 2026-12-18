@@ -85,6 +85,7 @@ public sealed class ConfigBackupService
         new() { MatchPattern = @"ShareX", Paths = new[] { @"%DOCUMENTS%\ShareX\ApplicationConfig.json", @"%DOCUMENTS%\ShareX\HotkeysConfig.json", @"%DOCUMENTS%\ShareX\UploadersConfig.json" } },
         new() { MatchPattern = @"PowerToys", Paths = new[] { @"%LOCALAPPDATA%\Microsoft\PowerToys" }, ExcludeSubdirs = new[] { "Logs", "Updates", "Backup" } },
         new() { MatchPattern = @"Windows Terminal", Paths = new[] { @"%LOCALAPPDATA%\Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState\settings.json" } },
+        new() { MatchPattern = @"PowerShell 7|PowerShell", Paths = new[] { @"%DOCUMENTS%\PowerShell\Microsoft.PowerShell_profile.ps1", @"%DOCUMENTS%\PowerShell\profile.ps1" } },
         new() { MatchPattern = @"7-Zip", RegistryKeys = new[] { @"HKCU\Software\7-Zip" } },
         new() { MatchPattern = @"NanaZip", RegistryKeys = new[] { @"HKCU\Software\NanaZip" } },
         new() { MatchPattern = @"WinDirStat", RegistryKeys = new[] { @"HKCU\Software\Seifert\WinDirStat" } },

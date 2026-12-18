@@ -3,6 +3,8 @@ using System.IO.Compression;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Runtime.InteropServices;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Win32;
 using Win11UpdateChecker.Models;
 
@@ -214,7 +216,15 @@ public sealed class AppInstallerService
                     onLog?.Invoke($"Installing system runtime {app.Name} machine-wide via winget ({app.WingetId})...");
                     var res = await _wingetService.InstallPackageAsync(app.WingetId, customLocation: null, onLog, ct);
                     if (res.ExitCode is 0 or 3010 or WingetService.ExitCodeNoApplicableUpdate)
-                        return (true, $"{app.Name} installed system-wide successfully.");
+                    {
+                        var extraNote = string.Empty;
+                        if (app.WingetId.Equals("Microsoft.PowerShell", StringComparison.OrdinalIgnoreCase))
+                        {
+                            var (_, defMsg) = ConfigurePowerShell7AsDefault(onLog);
+                            extraNote = $" {defMsg}";
+                        }
+                        return (true, $"{app.Name} installed system-wide successfully.{extraNote}");
+                    }
                     return (false, $"System runtime installation failed for {app.Name}.\n\n{DiagnosticLogger.FormatProcessFailure("winget", $"install --id \"{app.WingetId}\" -e", res)}");
                 }
             }
@@ -1453,6 +1463,133 @@ public sealed class AppInstallerService
         catch
         {
             return false;
+        }
+    }
+
+    /// <summary>
+    /// Configures PowerShell 7 (pwsh.exe) as the default Windows Terminal profile
+    /// (official dynamic GUID {574e775e-4f2a-5b96-ac1e-a2962a402336}) and sets Windows Terminal
+    /// as Windows 11's default console host under HKCU\Console\%%Startup.
+    /// </summary>
+    public static (bool Success, string Message) ConfigurePowerShell7AsDefault(Action<string>? onLog = null)
+    {
+        const string officialPwshGuid = "{574e775e-4f2a-5b96-ac1e-a2962a402336}";
+        const string wtDelegationConsole = "{2EACA947-7F5F-4CFA-BA87-8F7FBEEFBE69}";
+        const string wtDelegationTerminal = "{E12CFF52-A866-4C77-9A90-F43CFAA645B7}";
+
+        try
+        {
+            var pwshProgramFiles = @"C:\Program Files\PowerShell\7\pwsh.exe";
+            var pwshPath = File.Exists(pwshProgramFiles)
+                ? pwshProgramFiles
+                : ProcessRunner.FindExecutableInPath("pwsh");
+
+            if (string.IsNullOrWhiteSpace(pwshPath))
+            {
+                return (false, "PowerShell 7 (pwsh.exe) is not installed yet. Install 'PowerShell 7 (Default Shell)' first.");
+            }
+
+            if (File.Exists(pwshProgramFiles))
+                AddDirectoryToUserPath(@"C:\Program Files\PowerShell\7", onLog, prepend: false);
+
+            var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            var candidateSettings = new[]
+            {
+                Path.Combine(localAppData, "Packages", "Microsoft.WindowsTerminal_8wekyb3d8bbwe", "LocalState", "settings.json"),
+                Path.Combine(localAppData, "Packages", "Microsoft.WindowsTerminalPreview_8wekyb3d8bbwe", "LocalState", "settings.json"),
+                Path.Combine(localAppData, "Microsoft", "Windows Terminal", "settings.json")
+            };
+
+            int updatedTerminals = 0;
+            foreach (var settingsPath in candidateSettings)
+            {
+                if (!File.Exists(settingsPath)) continue;
+
+                try
+                {
+                    // Keep a safety backup right beside settings.json
+                    File.Copy(settingsPath, settingsPath + ".bak", overwrite: true);
+
+                    var raw = File.ReadAllText(settingsPath);
+                    var docOpts = new JsonDocumentOptions
+                    {
+                        CommentHandling = JsonCommentHandling.Skip,
+                        AllowTrailingCommas = true
+                    };
+                    var root = JsonNode.Parse(raw, documentOptions: docOpts) as JsonObject;
+                    if (root is null) continue;
+
+                    var profilesObj = root["profiles"] as JsonObject ?? new JsonObject();
+                    root["profiles"] = profilesObj;
+                    var listArr = profilesObj["list"] as JsonArray ?? new JsonArray();
+                    profilesObj["list"] = listArr;
+
+                    string? chosenGuid = null;
+                    foreach (var node in listArr)
+                    {
+                        if (node is not JsonObject pObj) continue;
+                        var source = pObj["source"]?.GetValue<string>();
+                        var cmd = pObj["commandline"]?.GetValue<string>();
+                        var guid = pObj["guid"]?.GetValue<string>();
+
+                        if (string.Equals(source, "Windows.Terminal.PowershellCore", StringComparison.OrdinalIgnoreCase) ||
+                            (!string.IsNullOrWhiteSpace(cmd) && cmd.Contains("pwsh", StringComparison.OrdinalIgnoreCase)))
+                        {
+                            pObj["hidden"] = false;
+                            if (!string.IsNullOrWhiteSpace(guid))
+                                chosenGuid = guid;
+                            break;
+                        }
+                    }
+
+                    if (string.IsNullOrWhiteSpace(chosenGuid))
+                    {
+                        chosenGuid = officialPwshGuid;
+                        listArr.Add(new JsonObject
+                        {
+                            ["guid"] = chosenGuid,
+                            ["name"] = "PowerShell 7",
+                            ["source"] = "Windows.Terminal.PowershellCore",
+                            ["hidden"] = false
+                        });
+                    }
+
+                    root["defaultProfile"] = chosenGuid;
+
+                    var writeOpts = new JsonSerializerOptions { WriteIndented = true };
+                    File.WriteAllText(settingsPath, root.ToJsonString(writeOpts));
+                    updatedTerminals++;
+                    onLog?.Invoke($"Set Windows Terminal defaultProfile to PowerShell 7 ({chosenGuid}) in {settingsPath}");
+                }
+                catch (Exception ex)
+                {
+                    onLog?.Invoke($"Could not update Windows Terminal settings at '{settingsPath}': {ex.Message}");
+                }
+            }
+
+            // Set Windows Terminal as Windows 11's default terminal host so PowerShell 7 opens by default
+            if (updatedTerminals > 0)
+            {
+                try
+                {
+                    using var startupKey = Registry.CurrentUser.CreateSubKey(@"Console\%%Startup");
+                    startupKey?.SetValue("DelegationConsole", wtDelegationConsole, RegistryValueKind.String);
+                    startupKey?.SetValue("DelegationTerminal", wtDelegationTerminal, RegistryValueKind.String);
+                    onLog?.Invoke("Configured Windows 11 default terminal host (HKCU\\Console\\%%Startup) to Windows Terminal.");
+                }
+                catch (Exception ex)
+                {
+                    onLog?.Invoke($"Note: Could not update HKCU\\Console\\%%Startup: {ex.Message}");
+                }
+
+                return (true, "PowerShell 7 is now configured as the default shell in Windows Terminal (and Windows 11 default console host).");
+            }
+
+            return (true, $"PowerShell 7 detected at '{pwshPath}'. Open Windows Terminal once to generate settings.json, then click 'Set PowerShell 7 as Default' in Options.");
+        }
+        catch (Exception ex)
+        {
+            return (false, $"Failed to set PowerShell 7 as default: {ex.Message}");
         }
     }
 }

@@ -551,6 +551,7 @@ public sealed class MainViewModel : ObservableObject
     public RelayCommand OpenLogFileCommand { get; }
     public RelayCommand OpenLogsFolderCommand { get; }
     public RelayCommand SaveSettingsCommand { get; }
+    public RelayCommand SetPowerShell7DefaultCommand { get; }
     public AsyncRelayCommand TestGitHubAuthCommand { get; }
     public AsyncRelayCommand ImportGitHubCliTokenCommand { get; }
     public RelayCommand ImportGitHubCookiesFileCommand { get; }
@@ -750,6 +751,7 @@ public sealed class MainViewModel : ObservableObject
         });
         OpenLogsFolderCommand = new RelayCommand(() => ProcessRunner.OpenFolder(DiagnosticLogger.LogsDirectory));
         SaveSettingsCommand = new RelayCommand(SaveOptions);
+        SetPowerShell7DefaultCommand = new RelayCommand(SetPowerShell7AsDefaultShell);
         TestGitHubAuthCommand = new AsyncRelayCommand(TestGitHubAuthAsync);
         ImportGitHubCliTokenCommand = new AsyncRelayCommand(ImportGitHubCliTokenAsync);
         ImportGitHubCookiesFileCommand = new RelayCommand(ImportGitHubCookiesFile);
@@ -3414,6 +3416,11 @@ public sealed class MainViewModel : ObservableObject
                 if (res.ExitCode is 0 or 3010 or WingetService.ExitCodeNoApplicableUpdate)
                 {
                     rt.StatusMessage = "Installed";
+                    if (rt.WingetId.Equals("Microsoft.PowerShell", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var (_, defMsg) = AppInstallerService.ConfigurePowerShell7AsDefault(l => Log("INFO", "PowerShell", l));
+                        Log("INFO", "PowerShell", defMsg);
+                    }
                     var monitored = EnsureAppIsMonitored(new AppEntry
                     {
                         Id = "rt-" + rt.Id,
@@ -3935,6 +3942,19 @@ public sealed class MainViewModel : ObservableObject
         {
             EndOperationProgress();
         }
+    }
+
+    private void SetPowerShell7AsDefaultShell()
+    {
+        var (ok, msg) = AppInstallerService.ConfigurePowerShell7AsDefault(l => Log("INFO", "PowerShell", l));
+        StatusMessage = msg;
+        Log(ok ? "INFO" : "WARN", "PowerShell", msg);
+        System.Windows.MessageBox.Show(
+            OwnerWindow,
+            msg,
+            "PowerShell 7 Default Shell",
+            MessageBoxButton.OK,
+            ok ? MessageBoxImage.Information : MessageBoxImage.Warning);
     }
 
     private void BrowseConfigBackupRoot()

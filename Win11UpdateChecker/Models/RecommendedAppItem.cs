@@ -79,7 +79,7 @@ public sealed class RecommendedAppItem : ObservableObject
         var cliVersionArgs = ExecutableName?.ToLowerInvariant() switch
         {
             "ffmpeg.exe" => "-version",
-            "yt-dlp.exe" or "wsl.exe" or "node.exe" or "python.exe" or "git.exe" or "ollama.exe" or "openvpn.exe" or "vboxmanage.exe" => "--version",
+            "yt-dlp.exe" or "wsl.exe" or "node.exe" or "python.exe" or "git.exe" or "ollama.exe" or "openvpn.exe" or "vboxmanage.exe" or "pwsh.exe" => "--version",
             "ssh.exe" => "-V",
             "openssl.exe" => "version",
             "java.exe" => "-version",

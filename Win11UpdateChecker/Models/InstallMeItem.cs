@@ -104,7 +104,7 @@ public sealed class InstallMeItem : ObservableObject
         var cliVersionArgs = ExecutableName?.ToLowerInvariant() switch
         {
             "ffmpeg.exe" => "-version",
-            "yt-dlp.exe" or "wsl.exe" or "node.exe" or "python.exe" or "git.exe" or "ollama.exe" or "openvpn.exe" => "--version",
+            "yt-dlp.exe" or "wsl.exe" or "node.exe" or "python.exe" or "git.exe" or "ollama.exe" or "openvpn.exe" or "pwsh.exe" => "--version",
             "ssh.exe" => "-V",
             _ => null // Never launch GUI apps (Bloodborne.exe, CUETools.exe, Signal.exe, etc.) during version detection!
         };

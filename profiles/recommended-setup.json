@@ -1184,5 +1184,22 @@
     "IsSystemCritical": false,
     "DefaultFolderName": "VODKA",
     "PreferredMethod": 2
+  },
+  {
+    "Id": "im-powershell7",
+    "Name": "PowerShell 7 (Default Shell)",
+    "Category": "System Services & Runtimes",
+    "Description": "Installs the latest PowerShell 7 natively and automatically configures it as your default Windows Terminal shell.",
+    "WingetId": "Microsoft.PowerShell",
+    "GithubRepo": "PowerShell/PowerShell",
+    "ExecutableName": "pwsh.exe",
+    "VersionArguments": "--version",
+    "RegistryMatchName": "PowerShell 7",
+    "HomepageUrl": "https://github.com/PowerShell/PowerShell",
+    "IsPortable": false,
+    "IsSystemCritical": false,
+    "IsSystemService": true,
+    "DefaultFolderName": "PowerShell",
+    "PreferredMethod": 0
   }
 ]
