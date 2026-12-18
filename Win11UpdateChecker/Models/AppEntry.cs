@@ -56,6 +56,8 @@ public sealed class AppEntry : ObservableObject
     private string? _skippedVersion;
     private bool _hasRollbackBackup;
     private string? _latestBackupLabel;
+    private ConfigBackupStatus _configBackupStatus = ConfigBackupStatus.Unknown;
+    private string _configBackupDetail = "Click 'Scan Configs' or open Config Backups tab to check.";
     private AppUpdateMethod _updateMethod = AppUpdateMethod.Winget;
     private AppUpdateStatus _status = AppUpdateStatus.Unknown;
     private string _statusDetail = "Not checked yet";
@@ -213,6 +215,41 @@ public sealed class AppEntry : ObservableObject
         get => _latestBackupLabel;
         set => SetProperty(ref _latestBackupLabel, value);
     }
+
+    [JsonIgnore]
+    public ConfigBackupStatus ConfigBackupStatus
+    {
+        get => _configBackupStatus;
+        set
+        {
+            if (SetProperty(ref _configBackupStatus, value))
+            {
+                OnPropertyChanged(nameof(ConfigBackupLabel));
+                OnPropertyChanged(nameof(IsManualConfigExport));
+            }
+        }
+    }
+
+    [JsonIgnore]
+    public string ConfigBackupDetail
+    {
+        get => _configBackupDetail;
+        set => SetProperty(ref _configBackupDetail, value);
+    }
+
+    [JsonIgnore]
+    public bool IsManualConfigExport => ConfigBackupStatus == ConfigBackupStatus.ManualExportRequired;
+
+    [JsonIgnore]
+    public string ConfigBackupLabel => ConfigBackupStatus switch
+    {
+        ConfigBackupStatus.BackedUp => "✅ Backed Up",
+        ConfigBackupStatus.Outdated => "🔄 Outdated",
+        ConfigBackupStatus.NotBackedUp => "⚠ Not Backed Up",
+        ConfigBackupStatus.ManualExportRequired => "📋 Manual Export",
+        ConfigBackupStatus.NoConfigFound => "➖ No Config",
+        _ => "—"
+    };
 
     [JsonIgnore]
     public bool CanUpdate => Status == AppUpdateStatus.UpdateAvailable;

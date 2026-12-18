@@ -19,6 +19,8 @@
         <conv:IntEqualsToVisibilityConverter x:Key="TabVis" />
         <conv:IntEqualsBoolConverter x:Key="TabChecked" />
         <conv:LogLevelToForegroundConverter x:Key="LogLevelFg" />
+        <conv:ConfigBackupStatusToBackgroundConverter x:Key="ConfigBackupBg" />
+        <conv:ConfigBackupStatusToForegroundConverter x:Key="ConfigBackupFg" />
     </Window.Resources>
 
     <Grid>
@@ -112,6 +114,21 @@
                                 <TextBlock Text="⭐  Recommended Setup" VerticalAlignment="Center" />
                                 <Border Grid.Column="1" Background="{DynamicResource AccentSoftBrush}" CornerRadius="10" Padding="7,1" Margin="8,0,0,0">
                                     <TextBlock Text="{Binding RecommendedTotalCount}" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" />
+                                </Border>
+                            </Grid>
+                        </RadioButton>
+
+                        <RadioButton Style="{StaticResource NavItemStyle}" GroupName="MainNav"
+                                     IsChecked="{Binding SelectedTabIndex, Converter={StaticResource TabChecked}, ConverterParameter=9}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="💾  Config Backups" VerticalAlignment="Center" />
+                                <Border Grid.Column="1" Background="{DynamicResource WarningSoftBrush}" CornerRadius="10" Padding="7,1" Margin="8,0,0,0"
+                                        ToolTip="Apps missing or needing updated config backups">
+                                    <TextBlock Text="{Binding ConfigMissingOrOutdatedCount}" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource WarningBrush}" />
                                 </Border>
                             </Grid>
                         </RadioButton>
@@ -349,11 +366,20 @@
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
-                            <DataGridTemplateColumn Header="Status" SortMemberPath="StatusLabel" Width="135">
+                            <DataGridTemplateColumn Header="Status" SortMemberPath="StatusLabel" Width="130">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <Border Background="{Binding Status, Converter={StaticResource AppStatusBg}}" CornerRadius="5" Padding="8,3" HorizontalAlignment="Left" ToolTip="{Binding StatusDetail}">
                                             <TextBlock Text="{Binding StatusLabel}" FontSize="11.5" FontWeight="SemiBold" Foreground="{Binding Status, Converter={StaticResource AppStatusFg}}" />
+                                        </Border>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="Config Backup" SortMemberPath="ConfigBackupLabel" Width="135">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <Border Background="{Binding ConfigBackupStatus, Converter={StaticResource ConfigBackupBg}}" CornerRadius="5" Padding="8,3" HorizontalAlignment="Left" ToolTip="{Binding ConfigBackupDetail}">
+                                            <TextBlock Text="{Binding ConfigBackupLabel}" FontSize="11" FontWeight="SemiBold" Foreground="{Binding ConfigBackupStatus, Converter={StaticResource ConfigBackupFg}}" />
                                         </Border>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
@@ -1027,6 +1053,18 @@
                                     <CheckBox Content="Automatically create a Desktop shortcut when installing new apps (if possible)" IsChecked="{Binding CreateDesktopShortcutsForApps}" Margin="0,0,0,8" />
                                     <CheckBox Content="Automatically back up portable C:\Tools apps into _Backups before updating (enables 1-click Rollback)" IsChecked="{Binding AutoBackupPortableBeforeUpdate}" Margin="0,0,0,12" />
 
+                                    <TextBlock Text="Unified Software Config Backups Folder (Auto-excluded from app scans; transferable after format)" FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6" />
+                                    <Grid Margin="0,0,0,12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox Grid.Column="0" Text="{Binding ConfigBackupRoot, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,8,0" />
+                                        <Button Grid.Column="1" Content="Browse..." Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,0" Command="{Binding BrowseConfigBackupRootCommand}" />
+                                        <Button Grid.Column="2" Content="Open Folder" Style="{StaticResource SecondaryButtonStyle}" Command="{Binding OpenConfigBackupRootCommand}" />
+                                    </Grid>
+
                                     <TextBlock Text="Folders Scanned for Existing Portable Tools" FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6" />
                                     <ItemsControl ItemsSource="{Binding ScanFolders}" Margin="0,0,0,8">
                                         <ItemsControl.ItemTemplate>
@@ -1220,6 +1258,187 @@
 
                         </StackPanel>
                     </ScrollViewer>
+                </Grid>
+
+                <!-- ========== TAB 9: CONFIG BACKUPS & RESTORE ========== -->
+                <Grid Visibility="{Binding SelectedTabIndex, Converter={StaticResource TabVis}, ConverterParameter=9}">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Header & Primary Actions -->
+                    <Grid Grid.Row="0" Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="Software Config Backups &amp; Post-Format Restore" FontSize="22" FontWeight="Bold" />
+                            <TextBlock Text="Checks %APPDATA%, %LOCALAPPDATA%, Documents, portable folders &amp; Registry for every app — back up to one portable folder or ZIP for instant restore after formatting."
+                                       FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,0" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Content="↻ Scan Configs" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,0" Command="{Binding ScanConfigBackupsCommand}" />
+                            <Button Content="💾 Backup All Missing" Style="{StaticResource AccentButtonStyle}" Command="{Binding BackupAllMissingConfigsCommand}" />
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- 4 KPI Summary Cards -->
+                    <UniformGrid Grid.Row="1" Columns="4" Margin="0,0,0,10">
+                        <Border Style="{StaticResource CardBorderStyle}" Padding="12,9" Margin="0,0,10,0">
+                            <StackPanel>
+                                <TextBlock Text="BACKED UP" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource TextMutedBrush}" />
+                                <TextBlock FontSize="22" FontWeight="Bold" Foreground="{DynamicResource SuccessBrush}" Margin="0,3,0,0">
+                                    <Run Text="{Binding ConfigBackedUpCount, Mode=OneWay}" />
+                                    <Run Text=" / " FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}" />
+                                    <Run Text="{Binding ConfigTotalCount, Mode=OneWay}" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}" />
+                                </TextBlock>
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource CardBorderStyle}" Padding="12,9" Margin="0,0,10,0">
+                            <StackPanel>
+                                <TextBlock Text="MISSING OR OUTDATED" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource TextMutedBrush}" />
+                                <TextBlock Text="{Binding ConfigMissingOrOutdatedCount}" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource DangerBrush}" Margin="0,3,0,0" />
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource CardBorderStyle}" Padding="12,9" Margin="0,0,10,0">
+                            <StackPanel>
+                                <TextBlock Text="MANUAL EXPORT NEEDED" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource TextMutedBrush}" />
+                                <TextBlock Text="{Binding ConfigManualExportCount}" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource InfoBrush}" Margin="0,3,0,0" />
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource CardBorderStyle}" Padding="12,9">
+                            <StackPanel>
+                                <TextBlock Text="BACKUP FOLDER SIZE" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource TextMutedBrush}" />
+                                <TextBlock Text="{Binding ConfigBackupTotalSizeDisplay}" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" Margin="0,3,0,0" />
+                            </StackPanel>
+                        </Border>
+                    </UniformGrid>
+
+                    <!-- Unified Transferable Backup Folder & ZIP Transfer Bar -->
+                    <Border Grid.Row="2" Style="{StaticResource CardBorderStyle}" Padding="12,9" Margin="0,0,0,10">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="Unified Backup Folder:" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                            <TextBox Grid.Column="1" Text="{Binding ConfigBackupRoot, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,8,0" />
+                            <StackPanel Grid.Column="2" Orientation="Horizontal">
+                                <Button Content="Browse..." Style="{StaticResource CompactButtonStyle}" Margin="0,0,6,0" Command="{Binding BrowseConfigBackupRootCommand}" />
+                                <Button Content="📂 Open" Style="{StaticResource CompactButtonStyle}" Margin="0,0,12,0" Command="{Binding OpenConfigBackupRootCommand}" />
+                                <Button Content="📦 Export Backup ZIP" ToolTip="Zip the entire unified backup folder into one archive to copy before formatting" Style="{StaticResource CompactAccentButtonStyle}" Margin="0,0,6,0" Command="{Binding ExportAllConfigsZipCommand}" />
+                                <Button Content="📥 Import Backup ZIP" ToolTip="Extract a backup ZIP archive into your backup folder after formatting Windows" Style="{StaticResource CompactButtonStyle}" Command="{Binding ImportConfigsZipCommand}" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- Batch Selection & Actions Bar -->
+                    <Border Grid.Row="3" Style="{StaticResource CardBorderStyle}" Padding="10,7" Margin="0,0,0,10">
+                        <WrapPanel VerticalAlignment="Center">
+                            <TextBlock Text="Batch:" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                            <Button Content="Select Missing &amp; Outdated" Style="{StaticResource CompactButtonStyle}" Margin="0,0,6,0" Command="{Binding SelectMissingConfigsCommand}" />
+                            <Button Content="Select All Automatic" Style="{StaticResource CompactButtonStyle}" Margin="0,0,6,0" Command="{Binding SelectAllAutoConfigsCommand}" />
+                            <Button Content="Deselect All" Style="{StaticResource CompactButtonStyle}" Margin="0,0,14,0" Command="{Binding DeselectAllConfigsCommand}" />
+                            <Button Content="💾 Backup Selected" Style="{StaticResource CompactAccentButtonStyle}" Margin="0,0,6,0" Command="{Binding BackupSelectedConfigsCommand}" />
+                            <Button Content="♻ Restore Selected" Style="{StaticResource CompactButtonStyle}" Command="{Binding RestoreSelectedConfigsCommand}" />
+                        </WrapPanel>
+                    </Border>
+
+                    <!-- Search & Status Filter -->
+                    <Grid Grid.Row="4" Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="10" />
+                            <ColumnDefinition Width="210" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox Grid.Column="0" Text="{Binding ConfigBackupSearchText, UpdateSourceTrigger=PropertyChanged}" ToolTip="Search app name, %APPDATA% path, category, or manual instructions..." />
+                        <ComboBox Grid.Column="2" ItemsSource="{Binding ConfigBackupStatusFilters}" SelectedItem="{Binding SelectedConfigBackupStatusFilter}" />
+                    </Grid>
+
+                    <!-- Config Backups DataGrid -->
+                    <DataGrid Grid.Row="5" ItemsSource="{Binding ConfigBackupsView}" IsReadOnly="False">
+                        <DataGrid.Columns>
+                            <DataGridCheckBoxColumn Header="Select" Binding="{Binding IsSelected, UpdateSourceTrigger=PropertyChanged}" Width="54" />
+                            <DataGridTemplateColumn Header="Application" SortMemberPath="AppName" SortDirection="Ascending" Width="1.5*" IsReadOnly="True">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <StackPanel VerticalAlignment="Center" ToolTip="{Binding StatusDetail}">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="{Binding AppName}" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center" />
+                                                <Border Visibility="{Binding IsManualExport, Converter={StaticResource BoolToVis}}"
+                                                        Background="{DynamicResource InfoSoftBrush}" CornerRadius="4" Padding="6,1" Margin="7,0,0,0" VerticalAlignment="Center"
+                                                        ToolTip="{Binding ManualInstructions}">
+                                                    <TextBlock Text="Manual Export" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource InfoBrush}" />
+                                                </Border>
+                                            </StackPanel>
+                                            <TextBlock Text="{Binding Category}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="Backup Status" SortMemberPath="StatusLabel" Width="140" IsReadOnly="True">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <Border Background="{Binding Status, Converter={StaticResource ConfigBackupBg}}" CornerRadius="5" Padding="8,3" HorizontalAlignment="Left" ToolTip="{Binding StatusDetail}">
+                                            <TextBlock Text="{Binding StatusLabel}" FontSize="11.5" FontWeight="SemiBold" Foreground="{Binding Status, Converter={StaticResource ConfigBackupFg}}" />
+                                        </Border>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTextColumn Header="Detected Config Paths / Mode" Binding="{Binding DetectedLocationsDisplay}" Width="1.8*" IsReadOnly="True" />
+                            <DataGridTextColumn Header="Live Size" Binding="{Binding SizeDisplay}" Width="82" IsReadOnly="True" />
+                            <DataGridTextColumn Header="Last Backup" Binding="{Binding LastBackupDisplay}" Width="120" IsReadOnly="True" />
+                            <DataGridTemplateColumn Header="Actions" Width="285" IsReadOnly="True">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Orientation="Horizontal">
+                                            <Button Content="{Binding PrimaryActionText}"
+                                                    Style="{StaticResource CompactAccentButtonStyle}"
+                                                    Margin="0,0,5,0"
+                                                    Command="{Binding DataContext.BackupSingleConfigCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}" />
+                                            <Button Content="♻ Restore"
+                                                    Style="{StaticResource CompactButtonStyle}"
+                                                    Margin="0,0,5,0"
+                                                    Visibility="{Binding CanRestore, Converter={StaticResource BoolToVis}}"
+                                                    Command="{Binding DataContext.RestoreSingleConfigCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}" />
+                                            <Button Content="✓" ToolTip="Toggle 'Manually Backed Up / Cloud-Synced' status"
+                                                    Style="{StaticResource CompactButtonStyle}"
+                                                    Margin="0,0,5,0"
+                                                    Visibility="{Binding IsManualExport, Converter={StaticResource BoolToVis}}"
+                                                    Command="{Binding DataContext.ToggleManualConfigDoneCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}" />
+                                            <Button Content="ℹ" ToolTip="View manual export instructions"
+                                                    Style="{StaticResource CompactButtonStyle}"
+                                                    Margin="0,0,5,0"
+                                                    Visibility="{Binding IsManualExport, Converter={StaticResource BoolToVis}}"
+                                                    Command="{Binding DataContext.ShowManualExportGuideCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}" />
+                                            <Button Content="📁" ToolTip="Open live config folder (%APPDATA% / install folder)"
+                                                    Style="{StaticResource CompactButtonStyle}"
+                                                    Margin="0,0,5,0"
+                                                    Visibility="{Binding HasLiveFolder, Converter={StaticResource BoolToVis}}"
+                                                    Command="{Binding DataContext.OpenLiveConfigFolderCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}" />
+                                            <Button Content="📂" ToolTip="Open saved backup folder for this app"
+                                                    Style="{StaticResource CompactButtonStyle}"
+                                                    Visibility="{Binding HasBackupFolder, Converter={StaticResource BoolToVis}}"
+                                                    Command="{Binding DataContext.OpenEntryBackupFolderCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
                 </Grid>
 
             </Grid>

@@ -25,6 +25,7 @@ public sealed class MainViewModel : ObservableObject
     private readonly SystemInfoService _systemInfoService;
     private readonly RuntimeCatalogService _runtimeCatalogService;
     private readonly InstallMeCatalogService _installMeCatalogService;
+    private readonly ConfigBackupService _configBackupService;
 
     private List<RegistryAppRecord> _cachedRegistryApps = new();
     private List<WingetPackageInfo> _cachedWingetInstalled = new();
@@ -81,6 +82,11 @@ public sealed class MainViewModel : ObservableObject
     private bool _isTestingGitHubAuth;
     private string _gitHubAuthStatusText = string.Empty;
 
+    // Config Backups filters & state
+    private string _configBackupSearchText = string.Empty;
+    private string _selectedConfigBackupStatusFilter = "All Statuses";
+    private bool _configBackupsScannedOnce;
+
     public Window? OwnerWindow { get; set; }
 
     public AppSettings Settings { get; private set; }
@@ -92,6 +98,7 @@ public sealed class MainViewModel : ObservableObject
     public ObservableCollection<CatalogApp> CatalogApps { get; } = new();
     public ObservableCollection<RecommendedAppItem> RecommendedApps { get; } = new();
     public ObservableCollection<RuntimeLibraryItem> RuntimeLibraries { get; } = new();
+    public ObservableCollection<ConfigBackupEntry> ConfigBackupItems { get; } = new();
     public ObservableCollection<SystemInfoSection> SystemInfoSections { get; } = new();
     public ObservableCollection<LogEntry> ActivityLogs { get; } = new();
     public ObservableCollection<string> ScanFolders { get; } = new();
@@ -105,11 +112,13 @@ public sealed class MainViewModel : ObservableObject
     public ICollectionView ActionableAppsView { get; }
     public ICollectionView RecommendedView { get; }
     public ICollectionView RuntimesView { get; }
+    public ICollectionView ConfigBackupsView { get; }
     public ICollectionView LogsView { get; }
 
     public string[] AllCategories => CatalogService.Categories;
     public string[] RuntimeCategories => RuntimeCatalogService.Categories;
     public string[] AppStatusFilters { get; } = { "All Statuses", "Update Available", "Pinned", "Not Installed", "Up to Date", "Manual Check", "Error" };
+    public string[] ConfigBackupStatusFilters { get; } = { "All Statuses", "Not Backed Up", "Outdated", "Manual Export Required", "Backed Up", "No Config" };
     public AppThemeMode[] ThemeModes { get; } = { AppThemeMode.Dark, AppThemeMode.Light, AppThemeMode.System };
 
     public bool IsAdministrator { get; }
@@ -131,6 +140,8 @@ public sealed class MainViewModel : ObservableObject
                     _ = RefreshRuntimesDetectionAsync();
                 else if (value == 7 && SystemInfoSections.Count == 0)
                     _ = RefreshSystemInfoAsync();
+                else if (value == 9 && !_configBackupsScannedOnce)
+                    _ = ScanConfigBackupsAsync();
             }
         }
     }
@@ -219,6 +230,21 @@ public sealed class MainViewModel : ObservableObject
     public int RecommendedTotalCount => RecommendedApps.Count;
     public int RuntimesInstalledCount => RuntimeLibraries.Count(r => r.IsInstalled);
     public int RuntimesTotalCount => RuntimeLibraries.Count;
+
+    public int ConfigBackedUpCount => ConfigBackupItems.Count(c => c.Status == ConfigBackupStatus.BackedUp);
+    public int ConfigMissingOrOutdatedCount => ConfigBackupItems.Count(c => c.Status == ConfigBackupStatus.NotBackedUp || c.Status == ConfigBackupStatus.Outdated);
+    public int ConfigManualExportCount => ConfigBackupItems.Count(c => c.Status == ConfigBackupStatus.ManualExportRequired);
+    public int ConfigTotalCount => ConfigBackupItems.Count;
+    public string ConfigBackupTotalSizeDisplay => ConfigBackupEntry.FormatBytes(ConfigBackupItems.Sum(c => c.BackupSizeBytes));
+
+    public string ConfigBackupSearchText { get => _configBackupSearchText; set { if (SetProperty(ref _configBackupSearchText, value)) ConfigBackupsView.Refresh(); } }
+    public string SelectedConfigBackupStatusFilter { get => _selectedConfigBackupStatusFilter; set { if (SetProperty(ref _selectedConfigBackupStatusFilter, value)) ConfigBackupsView.Refresh(); } }
+
+    public string ConfigBackupRoot
+    {
+        get => Settings.ConfigBackupRoot;
+        set { Settings.ConfigBackupRoot = value; OnPropertyChanged(); }
+    }
 
     public string RuntimeSearchText { get => _runtimeSearchText; set { if (SetProperty(ref _runtimeSearchText, value)) RuntimesView.Refresh(); } }
     public string SelectedRuntimeCategory { get => _selectedRuntimeCategory; set { if (SetProperty(ref _selectedRuntimeCategory, value)) RuntimesView.Refresh(); } }
@@ -497,6 +523,25 @@ public sealed class MainViewModel : ObservableObject
     public RelayCommand SelectDevRuntimesCommand { get; }
     public RelayCommand DeselectAllRuntimesCommand { get; }
 
+    // Config Backups commands
+    public AsyncRelayCommand ScanConfigBackupsCommand { get; }
+    public AsyncRelayCommand BackupSingleConfigCommand { get; }
+    public AsyncRelayCommand RestoreSingleConfigCommand { get; }
+    public AsyncRelayCommand BackupSelectedConfigsCommand { get; }
+    public AsyncRelayCommand BackupAllMissingConfigsCommand { get; }
+    public AsyncRelayCommand RestoreSelectedConfigsCommand { get; }
+    public AsyncRelayCommand ExportAllConfigsZipCommand { get; }
+    public AsyncRelayCommand ImportConfigsZipCommand { get; }
+    public RelayCommand BrowseConfigBackupRootCommand { get; }
+    public RelayCommand OpenConfigBackupRootCommand { get; }
+    public RelayCommand OpenLiveConfigFolderCommand { get; }
+    public RelayCommand OpenEntryBackupFolderCommand { get; }
+    public RelayCommand ToggleManualConfigDoneCommand { get; }
+    public RelayCommand ShowManualExportGuideCommand { get; }
+    public RelayCommand SelectMissingConfigsCommand { get; }
+    public RelayCommand SelectAllAutoConfigsCommand { get; }
+    public RelayCommand DeselectAllConfigsCommand { get; }
+
     public RelayCommand AddCustomAppCommand { get; }
     public RelayCommand CancelScanCommand { get; }
     public RelayCommand ToggleLogDrawerCommand { get; }
@@ -574,6 +619,7 @@ public sealed class MainViewModel : ObservableObject
         _systemInfoService = new SystemInfoService();
         _runtimeCatalogService = new RuntimeCatalogService();
         _installMeCatalogService = new InstallMeCatalogService();
+        _configBackupService = new ConfigBackupService();
 
         IsAdministrator = CheckIsAdministrator();
         WindowsVersionLabel = $"Windows 11 (Build {Environment.OSVersion.Version.Build})";
@@ -614,6 +660,10 @@ public sealed class MainViewModel : ObservableObject
         RuntimesView.Filter = FilterRuntime;
         RuntimesView.SortDescriptions.Add(new SortDescription(nameof(RuntimeLibraryItem.Name), ListSortDirection.Ascending));
 
+        ConfigBackupsView = CollectionViewSource.GetDefaultView(ConfigBackupItems);
+        ConfigBackupsView.Filter = FilterConfigBackup;
+        ConfigBackupsView.SortDescriptions.Add(new SortDescription(nameof(ConfigBackupEntry.AppName), ListSortDirection.Ascending));
+
         LogsView = CollectionViewSource.GetDefaultView(ActivityLogs);
         LogsView.Filter = FilterLog;
 
@@ -642,6 +692,50 @@ public sealed class MainViewModel : ObservableObject
         SelectJavaDotNetRuntimesCommand = new RelayCommand(() => { foreach (var r in RuntimeLibraries) r.IsSelected = r.IsJavaDotNetEssential && !r.IsInstalled; });
         SelectDevRuntimesCommand = new RelayCommand(() => { foreach (var r in RuntimeLibraries) r.IsSelected = r.IsDevEssential && !r.IsInstalled; });
         DeselectAllRuntimesCommand = new RelayCommand(() => { foreach (var r in RuntimeLibraries) r.IsSelected = false; });
+
+        ScanConfigBackupsCommand = new AsyncRelayCommand(() => ScanConfigBackupsAsync(silent: false));
+        BackupSingleConfigCommand = new AsyncRelayCommand(async p => { if (p is ConfigBackupEntry c) await HandleConfigPrimaryActionAsync(c); });
+        RestoreSingleConfigCommand = new AsyncRelayCommand(async p => { if (p is ConfigBackupEntry c) await RestoreSingleConfigAsync(c); });
+        BackupSelectedConfigsCommand = new AsyncRelayCommand(BackupSelectedConfigsAsync);
+        BackupAllMissingConfigsCommand = new AsyncRelayCommand(BackupAllMissingConfigsAsync);
+        RestoreSelectedConfigsCommand = new AsyncRelayCommand(RestoreSelectedConfigsAsync);
+        ExportAllConfigsZipCommand = new AsyncRelayCommand(ExportAllConfigsZipAsync);
+        ImportConfigsZipCommand = new AsyncRelayCommand(ImportConfigsZipAsync);
+        BrowseConfigBackupRootCommand = new RelayCommand(BrowseConfigBackupRoot);
+        OpenConfigBackupRootCommand = new RelayCommand(() =>
+        {
+            var dir = ConfigBackupService.GetNormalizedBackupRoot(Settings);
+            Directory.CreateDirectory(dir);
+            ProcessRunner.OpenFolder(dir);
+        });
+        OpenLiveConfigFolderCommand = new RelayCommand(p =>
+        {
+            if (p is ConfigBackupEntry c && c.DetectedLiveFullPaths.Count > 0)
+            {
+                var first = c.DetectedLiveFullPaths[0];
+                var dir = Directory.Exists(first) ? first : Path.GetDirectoryName(first);
+                if (!string.IsNullOrWhiteSpace(dir) && Directory.Exists(dir))
+                    ProcessRunner.OpenFolder(dir);
+            }
+        });
+        OpenEntryBackupFolderCommand = new RelayCommand(p =>
+        {
+            if (p is ConfigBackupEntry c && !string.IsNullOrWhiteSpace(c.BackupFolderPath) && Directory.Exists(c.BackupFolderPath))
+                ProcessRunner.OpenFolder(c.BackupFolderPath);
+        });
+        ToggleManualConfigDoneCommand = new RelayCommand(p => { if (p is ConfigBackupEntry c) ToggleManualConfigDone(c); });
+        ShowManualExportGuideCommand = new RelayCommand(p => { if (p is ConfigBackupEntry c) ShowManualExportGuide(c); });
+        SelectMissingConfigsCommand = new RelayCommand(() =>
+        {
+            foreach (var c in ConfigBackupItems)
+                c.IsSelected = c.Kind == ConfigBackupKind.Automatic && (c.Status == ConfigBackupStatus.NotBackedUp || c.Status == ConfigBackupStatus.Outdated);
+        });
+        SelectAllAutoConfigsCommand = new RelayCommand(() =>
+        {
+            foreach (var c in ConfigBackupItems)
+                c.IsSelected = c.CanBackup;
+        });
+        DeselectAllConfigsCommand = new RelayCommand(() => { foreach (var c in ConfigBackupItems) c.IsSelected = false; });
 
         AddCustomAppCommand = new RelayCommand(OpenCustomAppDialog);
         CancelScanCommand = new RelayCommand(() => { _activeScanCts?.Cancel(); StatusMessage = "Cancelling active scan..."; });
@@ -737,6 +831,7 @@ public sealed class MainViewModel : ObservableObject
         if (!string.IsNullOrWhiteSpace(Settings.ExclusionsFolderPath))
             list.Add(Settings.ExclusionsFolderPath);
         list.Add(AppInstallerService.GetBackupsRoot(Settings));
+        list.Add(ConfigBackupService.GetNormalizedBackupRoot(Settings));
         foreach (var f in ExtraExcludedFolders)
         {
             if (!string.IsNullOrWhiteSpace(f))
@@ -1327,6 +1422,7 @@ public sealed class MainViewModel : ObservableObject
 
             SyncCatalogState();
             await SyncRecommendedStateAsync();
+            await ScanConfigBackupsAsync(silent: true);
             AppsView.Refresh();
             ActionableAppsView.Refresh();
             NotifyCountersChanged();
@@ -2956,6 +3052,7 @@ public sealed class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(CreateStartMenuShortcutsForTools));
         OnPropertyChanged(nameof(CreateDesktopShortcutsForApps));
         OnPropertyChanged(nameof(AutoBackupPortableBeforeUpdate));
+        OnPropertyChanged(nameof(ConfigBackupRoot));
         OnPropertyChanged(nameof(ExclusionsFolderPath));
         OnPropertyChanged(nameof(AskRestorePointBeforeDriverUpdates));
         OnPropertyChanged(nameof(AskRestorePointBeforeSystemAppUpdates));
@@ -3357,6 +3454,420 @@ public sealed class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(RecommendedTotalCount));
         OnPropertyChanged(nameof(RuntimesInstalledCount));
         OnPropertyChanged(nameof(RuntimesTotalCount));
+        OnPropertyChanged(nameof(ConfigBackedUpCount));
+        OnPropertyChanged(nameof(ConfigMissingOrOutdatedCount));
+        OnPropertyChanged(nameof(ConfigManualExportCount));
+        OnPropertyChanged(nameof(ConfigTotalCount));
+        OnPropertyChanged(nameof(ConfigBackupTotalSizeDisplay));
+    }
+
+    // ==================== CONFIG BACKUPS & RESTORE MODULE ====================
+
+    private bool FilterConfigBackup(object obj)
+    {
+        if (obj is not ConfigBackupEntry c) return false;
+
+        if (!string.IsNullOrWhiteSpace(SelectedConfigBackupStatusFilter) &&
+            SelectedConfigBackupStatusFilter != "All Statuses")
+        {
+            var match = SelectedConfigBackupStatusFilter switch
+            {
+                "Not Backed Up" => c.Status == ConfigBackupStatus.NotBackedUp,
+                "Outdated" => c.Status == ConfigBackupStatus.Outdated,
+                "Manual Export Required" => c.Status == ConfigBackupStatus.ManualExportRequired,
+                "Backed Up" => c.Status == ConfigBackupStatus.BackedUp,
+                "No Config" => c.Status == ConfigBackupStatus.NoConfigFound,
+                _ => true
+            };
+            if (!match) return false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(ConfigBackupSearchText))
+        {
+            var q = ConfigBackupSearchText.Trim();
+            return c.AppName.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                   c.Category.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                   c.DetectedLocationsDisplay.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                   c.StatusLabel.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                   (c.ManualInstructions?.Contains(q, StringComparison.OrdinalIgnoreCase) ?? false);
+        }
+
+        return true;
+    }
+
+    private async Task ScanConfigBackupsAsync(bool silent = false)
+    {
+        try
+        {
+            if (!silent)
+                StatusMessage = "Scanning %APPDATA%, %LOCALAPPDATA%, Documents, install folders, Registry & backup folder...";
+
+            var appsSnapshot = MonitoredApps.ToList();
+            var scanned = await Task.Run(() => _configBackupService.ScanAllConfigs(appsSnapshot, Settings));
+
+            // Preserve any user checkbox selections across rescans
+            var previouslySelected = new HashSet<string>(
+                ConfigBackupItems.Where(x => x.IsSelected).Select(x => x.AppId),
+                StringComparer.OrdinalIgnoreCase);
+
+            ConfigBackupItems.Clear();
+            var mapByAppId = new Dictionary<string, ConfigBackupEntry>(StringComparer.OrdinalIgnoreCase);
+            foreach (var item in scanned)
+            {
+                item.IsSelected = previouslySelected.Contains(item.AppId);
+                ConfigBackupItems.Add(item);
+                mapByAppId[item.AppId] = item;
+            }
+
+            // Mirror Config Backup badges directly onto MonitoredApps for full visibility on the Applications tab!
+            foreach (var app in MonitoredApps)
+            {
+                if (mapByAppId.TryGetValue(app.Id, out var cb))
+                {
+                    app.ConfigBackupStatus = cb.Status;
+                    app.ConfigBackupDetail = cb.StatusDetail;
+                }
+            }
+
+            _configBackupsScannedOnce = true;
+            ConfigBackupsView.Refresh();
+            NotifyCountersChanged();
+
+            if (!silent)
+            {
+                StatusMessage = $"Config backup scan complete — {ConfigBackedUpCount} backed up, {ConfigMissingOrOutdatedCount} missing/outdated, {ConfigManualExportCount} manual export.";
+                Log("INFO", "ConfigBackup", StatusMessage);
+            }
+        }
+        catch (Exception ex)
+        {
+            if (!silent)
+                StatusMessage = $"Config backup scan error: {ex.Message}";
+            Log("ERROR", "ConfigBackup", DiagnosticLogger.FormatException(ex));
+        }
+    }
+
+    private async Task HandleConfigPrimaryActionAsync(ConfigBackupEntry entry)
+    {
+        if (entry.IsBusy) return;
+
+        if (entry.Kind == ConfigBackupKind.ManualExportRequired)
+        {
+            AttachManualExportToEntry(entry);
+            return;
+        }
+
+        if (!entry.CanBackup)
+        {
+            System.Windows.MessageBox.Show(
+                OwnerWindow,
+                $"No local configuration folder or registry key was detected for {entry.AppName}.",
+                "Config Backup",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+            return;
+        }
+
+        var root = ConfigBackupService.GetNormalizedBackupRoot(Settings);
+        BeginOperationProgress($"Backing up config for {entry.AppName}...", indeterminate: true);
+        try
+        {
+            var res = await _configBackupService.BackupEntryAsync(entry, root, msg => ReportLiveLine("ConfigBackup", msg));
+
+            await ScanConfigBackupsAsync(silent: true);
+            StatusMessage = res.Message;
+            Log(res.Success ? "INFO" : "ERROR", "ConfigBackup", res.Message);
+            if (!res.Success)
+                System.Windows.MessageBox.Show(OwnerWindow, res.Message, "Config Backup Error", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            EndOperationProgress();
+        }
+    }
+
+    private void AttachManualExportToEntry(ConfigBackupEntry entry)
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = $"Select manually exported config / backup file for {entry.AppName}",
+            Filter = "All Files (*.*)|*.*|Archives (*.zip;*.7z)|*.zip;*.7z|JSON/XML/INI/HTML (*.json;*.xml;*.ini;*.html;*.txt)|*.json;*.xml;*.ini;*.html;*.txt"
+        };
+
+        if (dlg.ShowDialog() != true) return;
+
+        var root = ConfigBackupService.GetNormalizedBackupRoot(Settings);
+        var res = _configBackupService.AttachManualExportFile(entry, dlg.FileName, root);
+        StatusMessage = res.Message;
+        Log(res.Success ? "INFO" : "ERROR", "ConfigBackup", res.Message);
+        if (res.Success)
+            _ = ScanConfigBackupsAsync(silent: true);
+        else
+            System.Windows.MessageBox.Show(OwnerWindow, res.Message, "Manual Export Attach Error", MessageBoxButton.OK, MessageBoxImage.Error);
+    }
+
+    private void ToggleManualConfigDone(ConfigBackupEntry entry)
+    {
+        if (entry.Kind != ConfigBackupKind.ManualExportRequired) return;
+
+        bool alreadyDone = Settings.ManualConfigBackedUpIds.Contains(entry.AppId, StringComparer.OrdinalIgnoreCase);
+        if (alreadyDone)
+        {
+            Settings.ManualConfigBackedUpIds.RemoveAll(id => id.Equals(entry.AppId, StringComparison.OrdinalIgnoreCase));
+            StatusMessage = $"Unmarked manual backup status for {entry.AppName}.";
+        }
+        else
+        {
+            Settings.ManualConfigBackedUpIds.Add(entry.AppId);
+            StatusMessage = $"Marked {entry.AppName} as manually backed up / cloud-synced.";
+        }
+
+        _settingsService.Save(Settings);
+        Log("INFO", "ConfigBackup", StatusMessage);
+        _ = ScanConfigBackupsAsync(silent: true);
+    }
+
+    private void ShowManualExportGuide(ConfigBackupEntry entry)
+    {
+        var msg = $"{entry.AppName}\n\n" +
+                  $"{entry.ManualInstructions ?? "This application requires manual export or cloud sync."}\n\n" +
+                  "Tip: Once you export a file from the app, click '📎 Add Export' to copy it straight into your unified backup folder so it gets included in your transferable backup ZIP — or click '✓' to mark it as cloud-synced/done.";
+        System.Windows.MessageBox.Show(OwnerWindow, msg, "Manual Export Instructions", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    private async Task BackupSelectedConfigsAsync()
+    {
+        var targets = ConfigBackupItems.Where(c => c.IsSelected && c.CanBackup).ToList();
+        if (targets.Count == 0)
+        {
+            System.Windows.MessageBox.Show(
+                OwnerWindow,
+                "Check at least one automatic-backup app first (or click 'Backup All Missing').\n\nApps marked 'Manual Export' need to be exported manually or attached via '📎 Add Export'.",
+                "Config Backups",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+            return;
+        }
+
+        await RunBatchConfigBackupAsync(targets);
+    }
+
+    private async Task BackupAllMissingConfigsAsync()
+    {
+        var targets = ConfigBackupItems
+            .Where(c => c.CanBackup && (c.Status == ConfigBackupStatus.NotBackedUp || c.Status == ConfigBackupStatus.Outdated))
+            .ToList();
+
+        if (targets.Count == 0)
+        {
+            System.Windows.MessageBox.Show(
+                OwnerWindow,
+                "All automatic-backup configurations are already backed up and up to date!",
+                "Config Backups",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+            return;
+        }
+
+        await RunBatchConfigBackupAsync(targets);
+    }
+
+    private async Task RunBatchConfigBackupAsync(List<ConfigBackupEntry> targets)
+    {
+        if (IsBusy) return;
+        IsBusy = true;
+        var root = ConfigBackupService.GetNormalizedBackupRoot(Settings);
+        int ok = 0, failed = 0;
+
+        try
+        {
+            BeginOperationProgress($"Backing up {targets.Count} app configuration(s) into {root}...", indeterminate: false);
+            for (int i = 0; i < targets.Count; i++)
+            {
+                var entry = targets[i];
+                ReportStepProgress(i, targets.Count, $"Backing up {entry.AppName} ({i + 1}/{targets.Count})...");
+                var res = await _configBackupService.BackupEntryAsync(entry, root, msg => ReportLiveLine("ConfigBackup", msg));
+                if (res.Success) { ok++; entry.IsSelected = false; }
+                else { failed++; Log("ERROR", "ConfigBackup", res.Message); }
+            }
+
+            ReportStepProgress(targets.Count, targets.Count, "Refreshing config backup statuses...");
+            await ScanConfigBackupsAsync(silent: true);
+
+            StatusMessage = $"Config backup finished — {ok} backed up, {failed} failed. Backup folder: {root}";
+            Log("INFO", "ConfigBackup", StatusMessage);
+            System.Windows.MessageBox.Show(
+                OwnerWindow,
+                $"Backed up {ok} app configuration(s) into:\n{root}" +
+                (failed > 0 ? $"\n\n{failed} item(s) had errors (see Activity Log)." : "\n\nTip: Click '📦 Export Backup ZIP' whenever you're ready to transfer this backup before formatting."),
+                "Config Backup Complete",
+                MessageBoxButton.OK,
+                failed == 0 ? MessageBoxImage.Information : MessageBoxImage.Warning);
+        }
+        finally
+        {
+            EndOperationProgress();
+            IsBusy = false;
+        }
+    }
+
+    private async Task RestoreSingleConfigAsync(ConfigBackupEntry entry)
+    {
+        if (entry.IsBusy) return;
+
+        var confirm = System.Windows.MessageBox.Show(
+            OwnerWindow,
+            $"Restore saved configuration for '{entry.AppName}' back into its live Windows location(s)?\n\nTarget: {entry.DetectedLocationsDisplay}\n\nMake sure '{entry.AppName}' is closed before restoring.",
+            "Confirm Config Restore",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question);
+
+        if (confirm != MessageBoxResult.Yes) return;
+
+        var root = ConfigBackupService.GetNormalizedBackupRoot(Settings);
+        BeginOperationProgress($"Restoring config for {entry.AppName}...", indeterminate: true);
+        try
+        {
+            var res = await _configBackupService.RestoreEntryAsync(entry, root, msg => ReportLiveLine("ConfigRestore", msg));
+
+            await ScanConfigBackupsAsync(silent: true);
+            StatusMessage = res.Message;
+            Log(res.Success ? "INFO" : "ERROR", "ConfigRestore", res.Message);
+            System.Windows.MessageBox.Show(OwnerWindow, res.Message, "Config Restore", MessageBoxButton.OK,
+                res.Success ? MessageBoxImage.Information : MessageBoxImage.Warning);
+        }
+        finally
+        {
+            EndOperationProgress();
+        }
+    }
+
+    private async Task RestoreSelectedConfigsAsync()
+    {
+        var targets = ConfigBackupItems.Where(c => c.IsSelected && c.CanRestore).ToList();
+        if (targets.Count == 0)
+        {
+            System.Windows.MessageBox.Show(
+                OwnerWindow,
+                "Check at least one backed-up automatic app to restore.",
+                "Restore Configs",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+            return;
+        }
+
+        var confirm = System.Windows.MessageBox.Show(
+            OwnerWindow,
+            $"Restore saved configurations for {targets.Count} selected app(s) into their live Windows AppData / UserProfile / Registry locations?\n\nMake sure those apps are closed before restoring.",
+            "Confirm Batch Config Restore",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question);
+
+        if (confirm != MessageBoxResult.Yes) return;
+
+        if (IsBusy) return;
+        IsBusy = true;
+        var root = ConfigBackupService.GetNormalizedBackupRoot(Settings);
+        int ok = 0, failed = 0;
+
+        try
+        {
+            BeginOperationProgress($"Restoring {targets.Count} app configuration(s)...", indeterminate: false);
+            for (int i = 0; i < targets.Count; i++)
+            {
+                var entry = targets[i];
+                ReportStepProgress(i, targets.Count, $"Restoring {entry.AppName} ({i + 1}/{targets.Count})...");
+                var res = await _configBackupService.RestoreEntryAsync(entry, root, msg => ReportLiveLine("ConfigRestore", msg));
+                if (res.Success) { ok++; entry.IsSelected = false; }
+                else { failed++; Log("ERROR", "ConfigRestore", res.Message); }
+            }
+
+            await ScanConfigBackupsAsync(silent: true);
+            StatusMessage = $"Restored {ok} app configuration(s)" + (failed > 0 ? $" ({failed} failed)" : ".");
+            System.Windows.MessageBox.Show(OwnerWindow, StatusMessage, "Batch Config Restore Complete", MessageBoxButton.OK,
+                failed == 0 ? MessageBoxImage.Information : MessageBoxImage.Warning);
+        }
+        finally
+        {
+            EndOperationProgress();
+            IsBusy = false;
+        }
+    }
+
+    private async Task ExportAllConfigsZipAsync()
+    {
+        var root = ConfigBackupService.GetNormalizedBackupRoot(Settings);
+        var dlg = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "Export Unified Transferable Config Backup ZIP",
+            Filter = "ZIP Archive (*.zip)|*.zip",
+            FileName = $"Win11-ConfigBackup-{DateTime.Now:yyyy-MM-dd}.zip"
+        };
+
+        if (dlg.ShowDialog() != true) return;
+
+        BeginOperationProgress($"Packaging {root} into transferable ZIP archive...", indeterminate: true);
+        try
+        {
+            var res = await _configBackupService.ExportBackupFolderToZipAsync(root, dlg.FileName);
+            StatusMessage = res.Message;
+            Log(res.Success ? "INFO" : "ERROR", "ConfigBackup", res.Message);
+            System.Windows.MessageBox.Show(OwnerWindow, res.Message, "Export Backup ZIP", MessageBoxButton.OK,
+                res.Success ? MessageBoxImage.Information : MessageBoxImage.Warning);
+        }
+        finally
+        {
+            EndOperationProgress();
+        }
+    }
+
+    private async Task ImportConfigsZipAsync()
+    {
+        var root = ConfigBackupService.GetNormalizedBackupRoot(Settings);
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Select Transferable Config Backup ZIP to Extract & Restore",
+            Filter = "ZIP Archive (*.zip)|*.zip"
+        };
+
+        if (dlg.ShowDialog() != true) return;
+
+        BeginOperationProgress($"Extracting backup archive into {root}...", indeterminate: true);
+        try
+        {
+            var res = await _configBackupService.ImportBackupZipIntoFolderAsync(dlg.FileName, root);
+            await ScanConfigBackupsAsync(silent: true);
+            StatusMessage = res.Message;
+            Log(res.Success ? "INFO" : "ERROR", "ConfigBackup", res.Message);
+            System.Windows.MessageBox.Show(
+                OwnerWindow,
+                res.Message + (res.Success ? "\n\nYou can now review all imported backups in the table and click 'Restore' or 'Restore Selected'." : string.Empty),
+                "Import Backup ZIP",
+                MessageBoxButton.OK,
+                res.Success ? MessageBoxImage.Information : MessageBoxImage.Warning);
+        }
+        finally
+        {
+            EndOperationProgress();
+        }
+    }
+
+    private void BrowseConfigBackupRoot()
+    {
+        using var dlg = new System.Windows.Forms.FolderBrowserDialog
+        {
+            Description = "Select unified folder where software config backups are stored",
+            UseDescriptionForTitle = true,
+            ShowNewFolderButton = true
+        };
+        var current = ConfigBackupService.GetNormalizedBackupRoot(Settings);
+        if (Directory.Exists(current)) dlg.SelectedPath = current;
+        if (dlg.ShowDialog() == System.Windows.Forms.DialogResult.OK)
+        {
+            ConfigBackupRoot = dlg.SelectedPath;
+            SaveOptions();
+            _ = ScanConfigBackupsAsync(silent: false);
+        }
     }
 
     public void Log(string level, string source, string message)

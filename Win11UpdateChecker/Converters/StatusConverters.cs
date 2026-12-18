@@ -163,3 +163,49 @@ public sealed class LogLevelToForegroundConverter : IValueConverter
 
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => throw new NotSupportedException();
 }
+
+public sealed class ConfigBackupStatusToBackgroundConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+    {
+        var app = System.Windows.Application.Current;
+        if (value is ConfigBackupStatus status && app is not null)
+        {
+            var key = status switch
+            {
+                ConfigBackupStatus.BackedUp => "SuccessSoftBrush",
+                ConfigBackupStatus.Outdated => "WarningSoftBrush",
+                ConfigBackupStatus.NotBackedUp => "DangerSoftBrush",
+                ConfigBackupStatus.ManualExportRequired => "InfoSoftBrush",
+                _ => "ControlBackgroundBrush"
+            };
+            return app.TryFindResource(key) ?? System.Windows.Media.Brushes.Transparent;
+        }
+        return System.Windows.Media.Brushes.Transparent;
+    }
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => throw new NotSupportedException();
+}
+
+public sealed class ConfigBackupStatusToForegroundConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+    {
+        var app = System.Windows.Application.Current;
+        if (value is ConfigBackupStatus status && app is not null)
+        {
+            var key = status switch
+            {
+                ConfigBackupStatus.BackedUp => "SuccessBrush",
+                ConfigBackupStatus.Outdated => "WarningBrush",
+                ConfigBackupStatus.NotBackedUp => "DangerBrush",
+                ConfigBackupStatus.ManualExportRequired => "InfoBrush",
+                _ => "TextMutedBrush"
+            };
+            return app.TryFindResource(key) ?? System.Windows.Media.Brushes.Gray;
+        }
+        return System.Windows.Media.Brushes.Gray;
+    }
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => throw new NotSupportedException();
+}
