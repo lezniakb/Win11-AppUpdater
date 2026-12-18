@@ -30,6 +30,12 @@ public sealed class VersionCheckService
         _noRedirectClient.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("Win11UpdateChecker", "1.0"));
     }
 
+    public void ClearGitHubAuthCache()
+    {
+        _ghCache.Clear();
+        _gitHubRateLimitUntilUtc = DateTime.MinValue;
+    }
+
     public async Task CheckLatestVersionAsync(
         AppEntry app,
         AppSettings settings,
@@ -50,6 +56,7 @@ public sealed class VersionCheckService
         string? sourceUsed = null;
         string? releaseUrl = null;
         string? assetUrl = null;
+        string? assetApiUrl = null;
 
         try
         {
@@ -136,6 +143,8 @@ public sealed class VersionCheckService
                 {
                     if (!string.IsNullOrWhiteSpace(gh.AssetDownloadUrl))
                         assetUrl = gh.AssetDownloadUrl;
+                    if (!string.IsNullOrWhiteSpace(gh.AssetApiUrl))
+                        assetApiUrl = gh.AssetApiUrl;
                     if (!string.IsNullOrWhiteSpace(gh.HtmlUrl))
                         releaseUrl = gh.HtmlUrl;
 
@@ -167,6 +176,8 @@ public sealed class VersionCheckService
                 app.ReleaseNotesUrl = releaseUrl;
             if (!string.IsNullOrWhiteSpace(assetUrl))
                 app.DirectDownloadUrl = assetUrl;
+            if (!string.IsNullOrWhiteSpace(assetApiUrl))
+                app.DirectDownloadApiUrl = assetApiUrl;
 
             if (!wasInstalled)
             {
@@ -287,13 +298,13 @@ public sealed class VersionCheckService
         }
     }
 
-    private sealed record GitHubReleaseResult(string Version, string HtmlUrl, string? AssetDownloadUrl);
+    private sealed record GitHubReleaseResult(string Version, string HtmlUrl, string? AssetDownloadUrl, string? AssetApiUrl = null);
 
     /// <summary>
     /// Smart GitHub latest-release resolver:
     /// 1. Uses 10-minute in-memory cache.
-    /// 2. If only version check is needed (or API is rate-limited), uses zero-rate-limit `github.com/{repo}/releases/latest` 302 redirect!
-    /// 3. Uses GitHub API when asset download URL is required and quota is available.
+    /// 2. When authenticated with a GitHub token (5,000 req/hr), uses the GitHub API directly for full asset + private repo support.
+    /// 3. When anonymous and only version check is needed (or API is rate-limited), uses zero-rate-limit `github.com/{repo}/releases/latest` 302 redirect.
     /// </summary>
     private async Task<GitHubReleaseResult?> FetchGitHubLatestSmartAsync(
         string repo,
@@ -303,20 +314,20 @@ public sealed class VersionCheckService
         AppSettings settings,
         CancellationToken ct)
     {
-        var cacheKey = $"{repo}|{assetPattern}|{preferPortableZip}|{settings.IncludePreReleases}";
+        bool hasToken = GitHubAuthHelper.HasToken(settings);
+        var cacheKey = $"{repo}|{assetPattern}|{preferPortableZip}|{settings.IncludePreReleases}|{hasToken}";
         if (_ghCache.TryGetValue(cacheKey, out var cached) && (DateTime.UtcNow - cached.FetchedUtc) < TimeSpan.FromMinutes(10))
         {
             if (!needsAssetDownloadUrl || !string.IsNullOrWhiteSpace(cached.Result.AssetDownloadUrl))
                 return cached.Result;
         }
 
-        // If we don't need API asset enumeration (or API is currently rate-limited), use zero-rate-limit HTML redirect first!
-        bool hasToken = !string.IsNullOrWhiteSpace(settings.GitHubPersonalAccessToken);
+        // If anonymous and we don't need API asset enumeration (or API is currently rate-limited), use zero-rate-limit HTML redirect first!
         bool isRateLimited = !hasToken && DateTime.UtcNow < _gitHubRateLimitUntilUtc;
 
-        if ((!needsAssetDownloadUrl && !settings.IncludePreReleases) || isRateLimited)
+        if ((!hasToken && !needsAssetDownloadUrl && !settings.IncludePreReleases) || isRateLimited)
         {
-            var viaRedirect = await FetchGitHubViaRedirectAsync(repo, assetPattern, ct);
+            var viaRedirect = await FetchGitHubViaRedirectAsync(repo, assetPattern, settings, ct);
             if (viaRedirect is not null)
             {
                 _ghCache[cacheKey] = (DateTime.UtcNow, viaRedirect);
@@ -334,18 +345,19 @@ public sealed class VersionCheckService
         }
 
         // Final fallback to zero-rate-limit redirect if API failed/rate-limited
-        var fallback = await FetchGitHubViaRedirectAsync(repo, assetPattern, ct);
+        var fallback = await FetchGitHubViaRedirectAsync(repo, assetPattern, settings, ct);
         if (fallback is not null)
             _ghCache[cacheKey] = (DateTime.UtcNow, fallback);
         return fallback;
     }
 
-    private async Task<GitHubReleaseResult?> FetchGitHubViaRedirectAsync(string repo, string? assetPattern, CancellationToken ct)
+    private async Task<GitHubReleaseResult?> FetchGitHubViaRedirectAsync(string repo, string? assetPattern, AppSettings settings, CancellationToken ct)
     {
         try
         {
             var latestUrl = $"https://github.com/{repo}/releases/latest";
             using var req = new HttpRequestMessage(HttpMethod.Head, latestUrl);
+            GitHubAuthHelper.ApplyGitHubHeaders(req, req.RequestUri!, settings);
             using var resp = await _noRedirectClient.SendAsync(req, ct);
 
             if (resp.StatusCode is HttpStatusCode.Found or HttpStatusCode.MovedPermanently or HttpStatusCode.RedirectKeepVerb or HttpStatusCode.TemporaryRedirect)
@@ -396,6 +408,8 @@ public sealed class VersionCheckService
                 app.ReleaseNotesUrl = gh.HtmlUrl;
             if (!string.IsNullOrWhiteSpace(gh.AssetDownloadUrl))
                 app.DirectDownloadUrl = gh.AssetDownloadUrl;
+            if (!string.IsNullOrWhiteSpace(gh.AssetApiUrl))
+                app.DirectDownloadApiUrl = gh.AssetApiUrl;
             return gh.AssetDownloadUrl;
         }
         return null;
@@ -413,10 +427,7 @@ public sealed class VersionCheckService
             : $"https://api.github.com/repos/{repo}/releases/latest";
 
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
-        if (!string.IsNullOrWhiteSpace(settings.GitHubPersonalAccessToken))
-        {
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", settings.GitHubPersonalAccessToken.Trim());
-        }
+        GitHubAuthHelper.ApplyGitHubHeaders(request, request.RequestUri!, settings);
 
         using var response = await _httpClient.SendAsync(request, ct);
         if (!response.IsSuccessStatusCode)
@@ -427,16 +438,24 @@ public sealed class VersionCheckService
             {
                 if (DateTime.UtcNow >= _gitHubRateLimitUntilUtc)
                 {
-                    _gitHubRateLimitUntilUtc = DateTime.UtcNow.AddMinutes(30);
-                    DiagnosticLogger.Warn("GitHubAPI", "GitHub anonymous API quota reached (60/hr). Switching automatically to zero-rate-limit GitHub redirect lookup. (Tip: add a GitHub Token in Options for asset downloads.)");
+                    var resetUtc = DateTime.UtcNow.AddMinutes(30);
+                    if (response.Headers.TryGetValues("X-RateLimit-Reset", out var resetVals) &&
+                        long.TryParse(resetVals.FirstOrDefault(), out var epoch))
+                    {
+                        resetUtc = DateTimeOffset.FromUnixTimeSeconds(epoch).UtcDateTime;
+                    }
+                    _gitHubRateLimitUntilUtc = resetUtc;
+                    var modeHint = GitHubAuthHelper.HasToken(settings)
+                        ? "Configured GitHub token API quota reached"
+                        : "GitHub anonymous API quota reached (60/hr). Add a GitHub Token or Cookies in Options for 5,000 req/hr & uninterrupted downloads";
+                    DiagnosticLogger.Warn("GitHubAPI", $"{modeHint}. Switching automatically to zero-rate-limit GitHub redirect lookup until {resetUtc.ToLocalTime():HH:mm}.");
                 }
                 return null;
             }
             if (statusCode == 404 && !settings.IncludePreReleases)
             {
                 using var fallbackReq = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/{repo}/releases?per_page=1");
-                if (!string.IsNullOrWhiteSpace(settings.GitHubPersonalAccessToken))
-                    fallbackReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", settings.GitHubPersonalAccessToken.Trim());
+                GitHubAuthHelper.ApplyGitHubHeaders(fallbackReq, fallbackReq.RequestUri!, settings);
                 using var fallbackResp = await _httpClient.SendAsync(fallbackReq, ct);
                 if (!fallbackResp.IsSuccessStatusCode)
                     return null;
@@ -473,27 +492,31 @@ public sealed class VersionCheckService
 
         var version = ExtractNumericVersion(tag) ?? ExtractNumericVersion(name) ?? AppDiscoveryService.CleanVersionString(tag);
 
-        var assets = new List<(string Name, string Url)>();
+        var assets = new List<(string Name, string BrowserUrl, string? ApiUrl)>();
         if (release.TryGetProperty("assets", out var assetsProp) && assetsProp.ValueKind == JsonValueKind.Array)
         {
             foreach (var asset in assetsProp.EnumerateArray())
             {
                 var assetName = asset.TryGetProperty("name", out var an) ? an.GetString() ?? string.Empty : string.Empty;
                 var dl = asset.TryGetProperty("browser_download_url", out var du) ? du.GetString() : null;
+                var apiUrl = asset.TryGetProperty("url", out var au) ? au.GetString() : null;
                 if (!string.IsNullOrWhiteSpace(assetName) && !string.IsNullOrWhiteSpace(dl))
-                    assets.Add((assetName, dl));
+                    assets.Add((assetName, dl, apiUrl));
             }
         }
 
-        string? assetUrl = SelectBestWindowsAsset(assets, assetPattern, preferPortableZip);
-        return new GitHubReleaseResult(version, htmlUrl, assetUrl);
+        var chosen = SelectBestWindowsAsset(assets, assetPattern, preferPortableZip);
+        return new GitHubReleaseResult(version, htmlUrl, chosen?.BrowserUrl, chosen?.ApiUrl);
     }
 
     /// <summary>
     /// Intelligently selects the best Windows x64 GitHub release asset (.zip portable, .msi, or .exe installer),
     /// ignoring Linux/macOS/checksum artifacts.
     /// </summary>
-    private static string? SelectBestWindowsAsset(List<(string Name, string Url)> assets, string? assetPattern, bool preferPortableZip)
+    private static (string Name, string BrowserUrl, string? ApiUrl)? SelectBestWindowsAsset(
+        List<(string Name, string BrowserUrl, string? ApiUrl)> assets,
+        string? assetPattern,
+        bool preferPortableZip)
     {
         if (assets.Count == 0) return null;
 
@@ -501,13 +524,13 @@ public sealed class VersionCheckService
         if (!string.IsNullOrWhiteSpace(assetPattern))
         {
             var exact = assets.FirstOrDefault(a => a.Name.Equals(assetPattern, StringComparison.OrdinalIgnoreCase));
-            if (exact.Url is not null) return exact.Url;
+            if (exact.BrowserUrl is not null) return exact;
 
             var patternMatches = assets.Where(a => a.Name.Contains(assetPattern, StringComparison.OrdinalIgnoreCase) && IsWindowsCompatibleAsset(a.Name)).ToList();
             if (patternMatches.Count > 0)
             {
                 var x64 = patternMatches.FirstOrDefault(a => IsX64Asset(a.Name));
-                return x64.Url ?? patternMatches[0].Url;
+                return x64.BrowserUrl is not null ? x64 : patternMatches[0];
             }
         }
 
@@ -515,7 +538,7 @@ public sealed class VersionCheckService
         var winAssets = assets.Where(a => IsWindowsCompatibleAsset(a.Name)).ToList();
         if (winAssets.Count == 0) return null;
 
-        int Score((string Name, string Url) a)
+        int Score((string Name, string BrowserUrl, string? ApiUrl) a)
         {
             var n = a.Name.ToLowerInvariant();
             int score = 0;
@@ -543,7 +566,7 @@ public sealed class VersionCheckService
             return score;
         }
 
-        return winAssets.OrderByDescending(Score).First().Url;
+        return winAssets.OrderByDescending(Score).First();
     }
 
     private static bool IsWindowsCompatibleAsset(string name)

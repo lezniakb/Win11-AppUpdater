@@ -76,6 +76,11 @@ public sealed class MainViewModel : ObservableObject
     private string _selectedRecommendedCategory = "All Categories";
     private bool _showOnlyMissingRecommended;
 
+    // GitHub Authentication & Cookies UI state
+    private bool _showGitHubSecrets;
+    private bool _isTestingGitHubAuth;
+    private string _gitHubAuthStatusText = string.Empty;
+
     public Window? OwnerWindow { get; set; }
 
     public AppSettings Settings { get; private set; }
@@ -367,10 +372,88 @@ public sealed class MainViewModel : ObservableObject
         set { Settings.IncludePreReleases = value; OnPropertyChanged(); }
     }
 
+    public string GitHubUsername
+    {
+        get => Settings.GitHubUsername;
+        set
+        {
+            if (Settings.GitHubUsername != (value ?? string.Empty))
+            {
+                Settings.GitHubUsername = value ?? string.Empty;
+                OnPropertyChanged();
+                UpdateLocalGitHubAuthStatus();
+            }
+        }
+    }
+
     public string GitHubPersonalAccessToken
     {
         get => Settings.GitHubPersonalAccessToken;
-        set { Settings.GitHubPersonalAccessToken = value; OnPropertyChanged(); }
+        set
+        {
+            var next = value ?? string.Empty;
+            if (Settings.GitHubPersonalAccessToken != next)
+            {
+                Settings.GitHubPersonalAccessToken = next;
+                _versionCheckService.ClearGitHubAuthCache();
+                OnPropertyChanged();
+                UpdateLocalGitHubAuthStatus();
+            }
+        }
+    }
+
+    public string GitHubSessionCookies
+    {
+        get => Settings.GitHubSessionCookies;
+        set
+        {
+            var next = value ?? string.Empty;
+            if (Settings.GitHubSessionCookies != next)
+            {
+                Settings.GitHubSessionCookies = next;
+                _versionCheckService.ClearGitHubAuthCache();
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(GitHubCookieCountLabel));
+                UpdateLocalGitHubAuthStatus();
+            }
+        }
+    }
+
+    public bool UseGitHubApiAssetDownloads
+    {
+        get => Settings.UseGitHubApiAssetDownloads;
+        set { Settings.UseGitHubApiAssetDownloads = value; OnPropertyChanged(); }
+    }
+
+    public bool ShowGitHubSecrets
+    {
+        get => _showGitHubSecrets;
+        set => SetProperty(ref _showGitHubSecrets, value);
+    }
+
+    public bool IsTestingGitHubAuth
+    {
+        get => _isTestingGitHubAuth;
+        set => SetProperty(ref _isTestingGitHubAuth, value);
+    }
+
+    public string GitHubAuthStatusText
+    {
+        get => string.IsNullOrWhiteSpace(_gitHubAuthStatusText)
+            ? GitHubAuthHelper.BuildLocalStatusSummary(Settings)
+            : _gitHubAuthStatusText;
+        set => SetProperty(ref _gitHubAuthStatusText, value);
+    }
+
+    public string GitHubCookieCountLabel
+    {
+        get
+        {
+            var count = GitHubAuthHelper.CountParsedCookies(Settings.GitHubSessionCookies);
+            return count == 0
+                ? "No GitHub cookies loaded (optional — paste Cookie header or import cookies.txt)"
+                : $"{count} github.com cookie{(count == 1 ? "" : "s")} detected (encrypted on disk)";
+        }
     }
 
     public bool ShowMicrosoftInboxDriversDefault
@@ -423,6 +506,11 @@ public sealed class MainViewModel : ObservableObject
     public RelayCommand OpenLogFileCommand { get; }
     public RelayCommand OpenLogsFolderCommand { get; }
     public RelayCommand SaveSettingsCommand { get; }
+    public AsyncRelayCommand TestGitHubAuthCommand { get; }
+    public AsyncRelayCommand ImportGitHubCliTokenCommand { get; }
+    public RelayCommand ImportGitHubCookiesFileCommand { get; }
+    public RelayCommand OpenGitHubTokenPageCommand { get; }
+    public RelayCommand ClearGitHubCredentialsCommand { get; }
     public RelayCommand BrowsePortableRootCommand { get; }
     public RelayCommand AddScanFolderCommand { get; }
     public RelayCommand RemoveScanFolderCommand { get; }
@@ -568,6 +656,11 @@ public sealed class MainViewModel : ObservableObject
         });
         OpenLogsFolderCommand = new RelayCommand(() => ProcessRunner.OpenFolder(DiagnosticLogger.LogsDirectory));
         SaveSettingsCommand = new RelayCommand(SaveOptions);
+        TestGitHubAuthCommand = new AsyncRelayCommand(TestGitHubAuthAsync);
+        ImportGitHubCliTokenCommand = new AsyncRelayCommand(ImportGitHubCliTokenAsync);
+        ImportGitHubCookiesFileCommand = new RelayCommand(ImportGitHubCookiesFile);
+        OpenGitHubTokenPageCommand = new RelayCommand(() => ProcessRunner.OpenUrl("https://github.com/settings/tokens/new?description=Win11UpdateChecker&scopes=public_repo"));
+        ClearGitHubCredentialsCommand = new RelayCommand(ClearGitHubCredentials);
         BrowsePortableRootCommand = new RelayCommand(BrowsePortableRoot);
         AddScanFolderCommand = new RelayCommand(AddScanFolder);
         RemoveScanFolderCommand = new RelayCommand(RemoveScanFolder);
@@ -2521,9 +2614,157 @@ public sealed class MainViewModel : ObservableObject
     {
         Settings.AdditionalScanFolders = ScanFolders.ToList();
         Settings.ExtraExcludedFolders = ExtraExcludedFolders.ToList();
+        _versionCheckService.ClearGitHubAuthCache();
         _settingsService.Save(Settings);
-        StatusMessage = "Options saved.";
+        UpdateLocalGitHubAuthStatus();
+        StatusMessage = "Options saved (GitHub credentials encrypted locally with Windows DPAPI).";
         Log("INFO", "Options", "Saved user configuration to settings.json.");
+    }
+
+    private void UpdateLocalGitHubAuthStatus()
+    {
+        _gitHubAuthStatusText = GitHubAuthHelper.BuildLocalStatusSummary(Settings);
+        OnPropertyChanged(nameof(GitHubAuthStatusText));
+        OnPropertyChanged(nameof(GitHubCookieCountLabel));
+    }
+
+    private async Task TestGitHubAuthAsync()
+    {
+        if (IsTestingGitHubAuth) return;
+        IsTestingGitHubAuth = true;
+        try
+        {
+            GitHubAuthStatusText = "Testing GitHub authentication, API rate limit & cookies...";
+            _settingsService.Save(Settings);
+            _versionCheckService.ClearGitHubAuthCache();
+
+            var res = await GitHubAuthHelper.TestConnectionAsync(Settings);
+            if (!string.IsNullOrWhiteSpace(res.AuthenticatedUser) &&
+                !string.Equals(Settings.GitHubUsername, res.AuthenticatedUser, StringComparison.OrdinalIgnoreCase))
+            {
+                Settings.GitHubUsername = res.AuthenticatedUser;
+                _settingsService.Save(Settings);
+                OnPropertyChanged(nameof(GitHubUsername));
+            }
+
+            GitHubAuthStatusText = res.SummaryText;
+            StatusMessage = $"GitHub check: {res.SummaryText}";
+            Log(res.Success ? "INFO" : "WARN", "GitHubAuth", res.SummaryText);
+        }
+        catch (Exception ex)
+        {
+            GitHubAuthStatusText = $"Connection test failed: {ex.Message}";
+            StatusMessage = GitHubAuthStatusText;
+            Log("ERROR", "GitHubAuth", DiagnosticLogger.FormatException(ex));
+        }
+        finally
+        {
+            IsTestingGitHubAuth = false;
+        }
+    }
+
+    private async Task ImportGitHubCliTokenAsync()
+    {
+        if (IsTestingGitHubAuth) return;
+        IsTestingGitHubAuth = true;
+        try
+        {
+            StatusMessage = "Checking GitHub CLI (gh) for active account token...";
+            var res = await GitHubAuthHelper.TryImportFromGitHubCliAsync();
+            if (res.Success && !string.IsNullOrWhiteSpace(res.Token))
+            {
+                Settings.GitHubPersonalAccessToken = res.Token;
+                if (!string.IsNullOrWhiteSpace(res.Username))
+                    Settings.GitHubUsername = res.Username;
+                _versionCheckService.ClearGitHubAuthCache();
+                _settingsService.Save(Settings);
+                OnPropertyChanged(nameof(GitHubUsername));
+                OnPropertyChanged(nameof(GitHubPersonalAccessToken));
+                UpdateLocalGitHubAuthStatus();
+                StatusMessage = res.Message;
+                Log("INFO", "GitHubAuth", res.Message);
+            }
+            else
+            {
+                StatusMessage = res.Message;
+                Log("WARN", "GitHubAuth", res.Message);
+                System.Windows.MessageBox.Show(OwnerWindow, res.Message, "GitHub CLI Import", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+        }
+        finally
+        {
+            IsTestingGitHubAuth = false;
+        }
+    }
+
+    private void ImportGitHubCookiesFile()
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Import GitHub cookies.txt (Netscape format or Cookie header text file)",
+            Filter = "Cookie Files (*.txt)|*.txt|All Files (*.*)|*.*"
+        };
+
+        if (dlg.ShowDialog() != true) return;
+
+        try
+        {
+            var raw = File.ReadAllText(dlg.FileName);
+            var normalized = GitHubAuthHelper.NormalizeGitHubCookies(raw);
+            if (string.IsNullOrWhiteSpace(normalized))
+            {
+                System.Windows.MessageBox.Show(
+                    OwnerWindow,
+                    "No github.com cookies were found in the selected file.\n\nMake sure the file is a Netscape cookies.txt exported while signed into github.com, or a plain Cookie header string (e.g. user_session=...; logged_in=yes).",
+                    "Import GitHub Cookies",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+                return;
+            }
+
+            Settings.GitHubSessionCookies = normalized;
+            _versionCheckService.ClearGitHubAuthCache();
+            _settingsService.Save(Settings);
+            OnPropertyChanged(nameof(GitHubSessionCookies));
+            UpdateLocalGitHubAuthStatus();
+            var count = GitHubAuthHelper.CountParsedCookies(normalized);
+            StatusMessage = $"Imported {count} github.com cookie(s) and encrypted them locally with Windows DPAPI.";
+            Log("INFO", "GitHubAuth", StatusMessage);
+        }
+        catch (Exception ex)
+        {
+            System.Windows.MessageBox.Show(OwnerWindow, $"Could not read cookie file: {ex.Message}", "Import Error", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void ClearGitHubCredentials()
+    {
+        if (!GitHubAuthHelper.HasAnyAuth(Settings) && string.IsNullOrWhiteSpace(Settings.GitHubUsername))
+        {
+            StatusMessage = "No saved GitHub credentials to clear.";
+            return;
+        }
+
+        var confirm = System.Windows.MessageBox.Show(
+            OwnerWindow,
+            "Clear your saved GitHub username, Personal Access Token, and session cookies from this PC?",
+            "Clear GitHub Credentials",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question);
+
+        if (confirm != MessageBoxResult.Yes) return;
+
+        Settings.GitHubUsername = string.Empty;
+        Settings.GitHubPersonalAccessToken = string.Empty;
+        Settings.GitHubSessionCookies = string.Empty;
+        _versionCheckService.ClearGitHubAuthCache();
+        _settingsService.Save(Settings);
+        OnPropertyChanged(nameof(GitHubUsername));
+        OnPropertyChanged(nameof(GitHubPersonalAccessToken));
+        OnPropertyChanged(nameof(GitHubSessionCookies));
+        UpdateLocalGitHubAuthStatus();
+        StatusMessage = "Cleared saved GitHub credentials.";
+        Log("INFO", "GitHubAuth", StatusMessage);
     }
 
     private void BrowsePortableRoot()
@@ -2656,7 +2897,16 @@ public sealed class MainViewModel : ObservableObject
                 var imported = _settingsService.ImportFromFile(dlg.FileName);
                 if (imported is not null)
                 {
+                    // Preserve local GitHub secrets if the imported backup had them stripped
+                    if (string.IsNullOrWhiteSpace(imported.GitHubPersonalAccessToken))
+                        imported.GitHubPersonalAccessToken = Settings.GitHubPersonalAccessToken;
+                    if (string.IsNullOrWhiteSpace(imported.GitHubSessionCookies))
+                        imported.GitHubSessionCookies = Settings.GitHubSessionCookies;
+                    if (string.IsNullOrWhiteSpace(imported.GitHubUsername))
+                        imported.GitHubUsername = Settings.GitHubUsername;
+
                     Settings = imported;
+                    _versionCheckService.ClearGitHubAuthCache();
                     _settingsService.Save(Settings);
                     ThemeService.ApplyTheme(Settings.Theme);
                     ScanFolders.Clear();
@@ -2718,7 +2968,11 @@ public sealed class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(UseWingetSource));
         OnPropertyChanged(nameof(UseGitHubAndOfficialFeeds));
         OnPropertyChanged(nameof(IncludePreReleases));
+        OnPropertyChanged(nameof(GitHubUsername));
         OnPropertyChanged(nameof(GitHubPersonalAccessToken));
+        OnPropertyChanged(nameof(GitHubSessionCookies));
+        OnPropertyChanged(nameof(UseGitHubApiAssetDownloads));
+        UpdateLocalGitHubAuthStatus();
         OnPropertyChanged(nameof(ShowMicrosoftInboxDriversDefault));
         OnPropertyChanged(nameof(EnableGpuVendorChecks));
         OnPropertyChanged(nameof(ShowWindowsUpdatesOnDashboard));

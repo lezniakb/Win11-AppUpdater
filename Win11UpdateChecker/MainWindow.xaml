@@ -2,6 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:conv="clr-namespace:Win11UpdateChecker.Converters"
+        xmlns:helpers="clr-namespace:Win11UpdateChecker.Helpers"
         Title="Windows 11 Update Checker"
         Width="1380" Height="840"
         MinWidth="1080" MinHeight="680"
@@ -1116,10 +1117,70 @@
 
                                     <CheckBox Content="Enable Windows Package Manager (winget) source" IsChecked="{Binding UseWingetSource}" Margin="0,0,0,8" />
                                     <CheckBox Content="Enable GitHub Releases &amp; Official Version Feeds" IsChecked="{Binding UseGitHubAndOfficialFeeds}" Margin="0,0,0,8" />
-                                    <CheckBox Content="Include pre-release / beta builds from GitHub Releases" IsChecked="{Binding IncludePreReleases}" Margin="0,0,0,12" />
+                                    <CheckBox Content="Include pre-release / beta builds from GitHub Releases" IsChecked="{Binding IncludePreReleases}" />
+                                </StackPanel>
+                            </Border>
 
-                                    <TextBlock Text="Optional GitHub Personal Access Token (raises GitHub API rate limit from 60/hr to 5,000/hr)" FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,5" />
-                                    <TextBox Text="{Binding GitHubPersonalAccessToken, UpdateSourceTrigger=PropertyChanged}" Width="460" HorizontalAlignment="Left" />
+                            <!-- 5b. GitHub Account, API Keys & Session Cookies -->
+                            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14">
+                                <StackPanel>
+                                    <TextBlock Text="GitHub Account, API Tokens &amp; Cookies (Uninterrupted Downloads)" FontSize="15.5" FontWeight="SemiBold" Margin="0,0,0,4" />
+                                    <TextBlock Text="Authenticate with your GitHub account to raise the API limit from 60/hr to 5,000/hr, download release assets reliably with automatic retries, and access private/gated repositories without interruptions."
+                                               FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,10" />
+
+                                    <!-- Live Auth & Quota Status Banner -->
+                                    <Border Background="{DynamicResource InfoSoftBrush}" BorderBrush="{DynamicResource InfoBrush}"
+                                            BorderThickness="1" CornerRadius="6" Padding="10,7" Margin="0,0,0,12">
+                                        <TextBlock Text="{Binding GitHubAuthStatusText}" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                    </Border>
+
+                                    <!-- GitHub Username (Optional) -->
+                                    <TextBlock Text="GitHub Account Username (Optional — auto-detected when you test a token or import from gh)" FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,5" />
+                                    <TextBox Text="{Binding GitHubUsername, UpdateSourceTrigger=PropertyChanged}" Width="340" HorizontalAlignment="Left" Margin="0,0,0,10" />
+
+                                    <!-- GitHub Personal Access Token / API Key -->
+                                    <TextBlock Text="GitHub Personal Access Token / Key (ghp_... or github_pat_...)" FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,5" />
+                                    <Grid Margin="0,0,0,10" MaxWidth="620" HorizontalAlignment="Left">
+                                        <PasswordBox Width="560"
+                                                     helpers:PasswordBoxHelper.BoundPassword="{Binding GitHubPersonalAccessToken, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                     Visibility="{Binding ShowGitHubSecrets, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}" />
+                                        <TextBox Width="560"
+                                                 Text="{Binding GitHubPersonalAccessToken, UpdateSourceTrigger=PropertyChanged}"
+                                                 Visibility="{Binding ShowGitHubSecrets, Converter={StaticResource BoolToVis}}" />
+                                    </Grid>
+
+                                    <!-- GitHub Session Cookies (Optional) -->
+                                    <Grid Margin="0,0,0,5">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="GitHub Session Cookies (Optional — paste Cookie header or Netscape cookies.txt)" FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="1" Text="{Binding GitHubCookieCountLabel}" FontSize="11.5" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                    </Grid>
+                                    <Grid Margin="0,0,0,10" MaxWidth="620" HorizontalAlignment="Left">
+                                        <PasswordBox Width="560"
+                                                     helpers:PasswordBoxHelper.BoundPassword="{Binding GitHubSessionCookies, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                     Visibility="{Binding ShowGitHubSecrets, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}" />
+                                        <TextBox Width="560" Height="64" AcceptsReturn="True" TextWrapping="Wrap"
+                                                 VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top"
+                                                 Text="{Binding GitHubSessionCookies, UpdateSourceTrigger=PropertyChanged}"
+                                                 Visibility="{Binding ShowGitHubSecrets, Converter={StaticResource BoolToVis}}" />
+                                    </Grid>
+
+                                    <CheckBox Content="Show token &amp; cookies in plain text" IsChecked="{Binding ShowGitHubSecrets}" Margin="0,0,0,8" />
+                                    <CheckBox Content="Use authenticated GitHub API asset fallback &amp; automatic retries for uninterrupted downloads (Recommended)" IsChecked="{Binding UseGitHubApiAssetDownloads}" Margin="0,0,0,12" />
+
+                                    <WrapPanel Margin="0,0,0,10">
+                                        <Button Content="✓ Test Connection &amp; Quota" Style="{StaticResource AccentButtonStyle}" Margin="0,0,8,8" Command="{Binding TestGitHubAuthCommand}" />
+                                        <Button Content="⚡ Import from GitHub CLI (gh)" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,8" Command="{Binding ImportGitHubCliTokenCommand}" />
+                                        <Button Content="🍪 Import cookies.txt..." Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,8" Command="{Binding ImportGitHubCookiesFileCommand}" />
+                                        <Button Content="Create Token on GitHub ↗" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,8" Command="{Binding OpenGitHubTokenPageCommand}" />
+                                        <Button Content="Clear Credentials" Style="{StaticResource DangerButtonStyle}" Margin="0,0,0,8" Command="{Binding ClearGitHubCredentialsCommand}" />
+                                    </WrapPanel>
+
+                                    <TextBlock FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap"
+                                               Text="🔒 Security: Tokens and cookies are encrypted on disk with Windows DPAPI (CurrentUser scope), never written to logs, never forwarded to non-GitHub CDN/S3 hosts, and automatically stripped when exporting settings JSON." />
                                 </StackPanel>
                             </Border>
 

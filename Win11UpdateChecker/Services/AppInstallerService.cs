@@ -21,6 +21,7 @@ public sealed class AppInstallerService
     private readonly WingetService _wingetService;
     private readonly VersionCheckService? _versionCheckService;
     private readonly HttpClient _httpClient;
+    private readonly HttpClient _noRedirectHttpClient;
 
     [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Auto)]
     private static extern IntPtr SendMessageTimeout(
@@ -37,6 +38,16 @@ public sealed class AppInstallerService
         _versionCheckService = versionCheckService;
         _httpClient = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
         _httpClient.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("Win11UpdateChecker", "1.0"));
+
+        _noRedirectHttpClient = new HttpClient(new HttpClientHandler
+        {
+            AllowAutoRedirect = false,
+            AutomaticDecompression = System.Net.DecompressionMethods.All
+        })
+        {
+            Timeout = TimeSpan.FromMinutes(10)
+        };
+        _noRedirectHttpClient.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("Win11UpdateChecker", "1.0"));
     }
 
     public async Task<(bool Success, string Message)> UpdateExistingAppAsync(
@@ -96,7 +107,8 @@ public sealed class AppInstallerService
                     createStartMenuShortcut: app.IsPortable && settings.CreateStartMenuShortcutsForTools,
                     createDesktopShortcut: false, // don't recreate Desktop shortcuts on routine updates if user deleted them
                     onLog,
-                    ct);
+                    ct,
+                    settings);
             }
 
             // 4. Winget upgrade (with automatic fallback to `winget install` when winget says 0x8A150014 No installed package found!)
@@ -209,7 +221,7 @@ public sealed class AppInstallerService
 
             if (request.UsePortableDirectDownload && !string.IsNullOrWhiteSpace(app.DirectDownloadUrl))
             {
-                return await DownloadAndDeployGitHubAssetAsync(app, request.TargetFolder, request.AddToUserPath, request.CreateStartMenuShortcut, request.CreateDesktopShortcut, onLog, ct);
+                return await DownloadAndDeployGitHubAssetAsync(app, request.TargetFolder, request.AddToUserPath, request.CreateStartMenuShortcut, request.CreateDesktopShortcut, onLog, ct, settings);
             }
 
             // Prepare dedicated folder in C:\Tools\<AppName> for ALL non-service apps (both portable & installable)
@@ -263,7 +275,7 @@ public sealed class AppInstallerService
                         if (!string.IsNullOrWhiteSpace(app.DirectDownloadUrl))
                         {
                             onLog?.Invoke($"Downloading {app.Name} directly from GitHub Releases...");
-                            return await DownloadAndDeployGitHubAssetAsync(app, request.TargetFolder, request.AddToUserPath, request.CreateStartMenuShortcut, request.CreateDesktopShortcut, onLog, ct);
+                            return await DownloadAndDeployGitHubAssetAsync(app, request.TargetFolder, request.AddToUserPath, request.CreateStartMenuShortcut, request.CreateDesktopShortcut, onLog, ct, settings);
                         }
 
                         if (!string.IsNullOrWhiteSpace(app.HomepageUrl))
@@ -285,7 +297,7 @@ public sealed class AppInstallerService
                     if (!string.IsNullOrWhiteSpace(app.DirectDownloadUrl))
                     {
                         onLog?.Invoke($"Deploying {app.Name} directly into {request.TargetFolder}...");
-                        return await DownloadAndDeployGitHubAssetAsync(app, request.TargetFolder, request.AddToUserPath, request.CreateStartMenuShortcut, request.CreateDesktopShortcut, onLog, ct);
+                        return await DownloadAndDeployGitHubAssetAsync(app, request.TargetFolder, request.AddToUserPath, request.CreateStartMenuShortcut, request.CreateDesktopShortcut, onLog, ct, settings);
                     }
 
                     // 2. Retry winget with explicit --scope machine
@@ -363,7 +375,7 @@ public sealed class AppInstallerService
                 if (!string.IsNullOrWhiteSpace(app.DirectDownloadUrl))
                 {
                     onLog?.Invoke("winget install returned non-zero; trying direct GitHub release download...");
-                    return await DownloadAndDeployGitHubAssetAsync(app, request.TargetFolder, request.AddToUserPath, request.CreateStartMenuShortcut, request.CreateDesktopShortcut, onLog, ct);
+                    return await DownloadAndDeployGitHubAssetAsync(app, request.TargetFolder, request.AddToUserPath, request.CreateStartMenuShortcut, request.CreateDesktopShortcut, onLog, ct, settings);
                 }
 
                 TryDeleteEmptyDirectory(request.TargetFolder, folderCreatedNow);
@@ -372,7 +384,7 @@ public sealed class AppInstallerService
 
             if (!string.IsNullOrWhiteSpace(app.DirectDownloadUrl))
             {
-                return await DownloadAndDeployGitHubAssetAsync(app, request.TargetFolder, request.AddToUserPath, request.CreateStartMenuShortcut, request.CreateDesktopShortcut, onLog, ct);
+                return await DownloadAndDeployGitHubAssetAsync(app, request.TargetFolder, request.AddToUserPath, request.CreateStartMenuShortcut, request.CreateDesktopShortcut, onLog, ct, settings);
             }
 
             if (!string.IsNullOrWhiteSpace(app.HomepageUrl))
@@ -396,10 +408,14 @@ public sealed class AppInstallerService
         bool createStartMenuShortcut,
         bool createDesktopShortcut,
         Action<string>? onLog,
-        CancellationToken ct)
+        CancellationToken ct,
+        AppSettings? settings = null)
     {
         var downloadUrl = app.DirectDownloadUrl!;
-        onLog?.Invoke($"Downloading {app.Name} from {downloadUrl}...");
+        var authLabel = GitHubAuthHelper.HasAnyAuth(settings) && GitHubAuthHelper.IsGitHubOriginHost(new Uri(downloadUrl))
+            ? " (authenticated GitHub session)"
+            : string.Empty;
+        onLog?.Invoke($"Downloading {app.Name} from {downloadUrl}{authLabel}...");
 
         var fileName = Path.GetFileName(new Uri(downloadUrl).LocalPath);
         if (string.IsNullOrWhiteSpace(fileName))
@@ -409,32 +425,84 @@ public sealed class AppInstallerService
 
         try
         {
-            using (var resp = await _httpClient.GetAsync(downloadUrl, HttpCompletionOption.ResponseHeadersRead, ct))
-            {
-                resp.EnsureSuccessStatusCode();
-                var totalBytes = resp.Content.Headers.ContentLength ?? -1L;
-                await using var input = await resp.Content.ReadAsStreamAsync(ct);
-                await using var output = File.Create(tempFile);
+            const int maxAttempts = 3;
+            Exception? lastEx = null;
+            bool downloadedOk = false;
 
-                var buffer = new byte[81920];
-                long downloaded = 0;
-                int lastReportedPct = -1;
-                int bytesRead;
-                while ((bytesRead = await input.ReadAsync(buffer, ct)) > 0)
+            for (int attempt = 1; attempt <= maxAttempts && !downloadedOk; attempt++)
+            {
+                try
                 {
-                    await output.WriteAsync(buffer.AsMemory(0, bytesRead), ct);
-                    downloaded += bytesRead;
-                    if (totalBytes > 0)
+                    if (attempt > 1)
                     {
-                        int pct = (int)(downloaded * 100L / totalBytes);
-                        if (pct >= lastReportedPct + 5 || pct == 100)
+                        onLog?.Invoke($"Retrying download for {app.Name} (attempt {attempt}/{maxAttempts})...");
+                        await Task.Delay(TimeSpan.FromSeconds(attempt), ct);
+                    }
+
+                    bool useApiAsset = false;
+                    HttpResponseMessage resp = await GitHubAuthHelper.SendWithSafeGitHubAuthAsync(
+                        _noRedirectHttpClient, downloadUrl, settings, acceptHeader: null, ct);
+
+                    // If github.com browser_download_url returns 401/403/404 and we have a GitHub token + API asset URL
+                    // (e.g. private repo or gated release), switch seamlessly to api.github.com asset stream!
+                    if (!resp.IsSuccessStatusCode &&
+                        (int)resp.StatusCode is 401 or 403 or 404 &&
+                        (settings?.UseGitHubApiAssetDownloads ?? true) &&
+                        GitHubAuthHelper.HasToken(settings) &&
+                        !string.IsNullOrWhiteSpace(app.DirectDownloadApiUrl))
+                    {
+                        resp.Dispose();
+                        useApiAsset = true;
+                        onLog?.Invoke($"Switching to authenticated GitHub API asset stream for {app.Name}...");
+                        resp = await GitHubAuthHelper.SendWithSafeGitHubAuthAsync(
+                            _noRedirectHttpClient, app.DirectDownloadApiUrl!, settings, acceptHeader: "application/octet-stream", ct);
+                    }
+
+                    using (resp)
+                    {
+                        resp.EnsureSuccessStatusCode();
+                        if (useApiAsset)
+                            DiagnosticLogger.Debug("GitHubDownload", $"Authenticated API asset download succeeded for '{app.Name}'.");
+
+                        var totalBytes = resp.Content.Headers.ContentLength ?? -1L;
+                        await using var input = await resp.Content.ReadAsStreamAsync(ct);
+                        await using var output = File.Create(tempFile);
+
+                        var buffer = new byte[81920];
+                        long downloaded = 0;
+                        int lastReportedPct = -1;
+                        int bytesRead;
+                        while ((bytesRead = await input.ReadAsync(buffer, ct)) > 0)
                         {
-                            lastReportedPct = pct;
-                            onLog?.Invoke($"Downloading {app.Name}: {pct}% ({downloaded / 1048576.0:F1} MB / {totalBytes / 1048576.0:F1} MB)");
+                            await output.WriteAsync(buffer.AsMemory(0, bytesRead), ct);
+                            downloaded += bytesRead;
+                            if (totalBytes > 0)
+                            {
+                                int pct = (int)(downloaded * 100L / totalBytes);
+                                if (pct >= lastReportedPct + 5 || pct == 100)
+                                {
+                                    lastReportedPct = pct;
+                                    onLog?.Invoke($"Downloading {app.Name}: {pct}% ({downloaded / 1048576.0:F1} MB / {totalBytes / 1048576.0:F1} MB)");
+                                }
+                            }
                         }
                     }
+
+                    downloadedOk = true;
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception ex) when (attempt < maxAttempts && (ex is HttpRequestException or IOException))
+                {
+                    lastEx = ex;
+                    DiagnosticLogger.Warn("GitHubDownload", $"Transient download interruption for '{app.Name}' on attempt {attempt}/{maxAttempts}: {ex.Message}");
                 }
             }
+
+            if (!downloadedOk && lastEx is not null)
+                throw lastEx;
 
             // Case A: Windows MSI Installer (.msi)
             if (fileName.EndsWith(".msi", StringComparison.OrdinalIgnoreCase))

@@ -54,7 +54,10 @@ public sealed class AppSettings
     public bool UseWingetSource { get; set; } = true;
     public bool UseGitHubAndOfficialFeeds { get; set; } = true;
     public bool IncludePreReleases { get; set; } = false;
+    public string GitHubUsername { get; set; } = string.Empty;
     public string GitHubPersonalAccessToken { get; set; } = string.Empty;
+    public string GitHubSessionCookies { get; set; } = string.Empty;
+    public bool UseGitHubApiAssetDownloads { get; set; } = true;
     public int MaxConcurrentChecks { get; set; } = 6;
 
     // Drivers tab options (default true so all hardware drivers are immediately visible)

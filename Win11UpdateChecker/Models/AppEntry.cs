@@ -77,6 +77,8 @@ public sealed class AppEntry : ObservableObject
     public string? HomepageUrl { get => _homepageUrl; set => SetProperty(ref _homepageUrl, value); }
     public string? ReleaseNotesUrl { get => _releaseNotesUrl; set => SetProperty(ref _releaseNotesUrl, value); }
     public string? DirectDownloadUrl { get => _directDownloadUrl; set => SetProperty(ref _directDownloadUrl, value); }
+    [JsonIgnore]
+    public string? DirectDownloadApiUrl { get; set; }
     public string DefaultFolderName { get => _defaultFolderName; set => SetProperty(ref _defaultFolderName, value); }
     public bool IsPortable { get => _isPortable; set => SetProperty(ref _isPortable, value); }
     public bool IsSystemCritical { get => _isSystemCritical; set => SetProperty(ref _isSystemCritical, value); }

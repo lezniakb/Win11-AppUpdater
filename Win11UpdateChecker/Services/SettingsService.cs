@@ -58,6 +58,11 @@ public sealed class SettingsService
                         loaded.ExclusionsFolderPath = Path.Combine(loaded.DefaultPortableRoot, "Exclusions");
                     if (string.IsNullOrWhiteSpace(loaded.RestorePointPrefix))
                         loaded.RestorePointPrefix = "Win11UpdateChecker";
+
+                    // Transparently decrypt DPAPI-protected GitHub credentials into memory
+                    loaded.GitHubUsername ??= string.Empty;
+                    loaded.GitHubPersonalAccessToken = GitHubAuthHelper.Unprotect(loaded.GitHubPersonalAccessToken);
+                    loaded.GitHubSessionCookies = GitHubAuthHelper.Unprotect(loaded.GitHubSessionCookies);
                     return loaded;
                 }
             }
@@ -75,19 +80,53 @@ public sealed class SettingsService
     public void Save(AppSettings settings)
     {
         Directory.CreateDirectory(ConfigDirectory);
-        var json = JsonSerializer.Serialize(settings, JsonOptions);
-        File.WriteAllText(SettingsFilePath, json);
+        var rawToken = settings.GitHubPersonalAccessToken;
+        var rawCookies = settings.GitHubSessionCookies;
+        try
+        {
+            // Encrypt sensitive GitHub credentials on disk using Windows DPAPI (CurrentUser scope)
+            settings.GitHubPersonalAccessToken = GitHubAuthHelper.Protect(rawToken);
+            settings.GitHubSessionCookies = GitHubAuthHelper.Protect(rawCookies);
+            var json = JsonSerializer.Serialize(settings, JsonOptions);
+            File.WriteAllText(SettingsFilePath, json);
+        }
+        finally
+        {
+            // Keep clean decrypted values in memory for immediate HTTP use
+            settings.GitHubPersonalAccessToken = rawToken;
+            settings.GitHubSessionCookies = rawCookies;
+        }
     }
 
     public void ExportToFile(AppSettings settings, string targetFilePath)
     {
-        var json = JsonSerializer.Serialize(settings, JsonOptions);
-        File.WriteAllText(targetFilePath, json);
+        var rawToken = settings.GitHubPersonalAccessToken;
+        var rawCookies = settings.GitHubSessionCookies;
+        try
+        {
+            // Never leak GitHub tokens or browser session cookies into exported backup JSON files
+            settings.GitHubPersonalAccessToken = string.Empty;
+            settings.GitHubSessionCookies = string.Empty;
+            var json = JsonSerializer.Serialize(settings, JsonOptions);
+            File.WriteAllText(targetFilePath, json);
+        }
+        finally
+        {
+            settings.GitHubPersonalAccessToken = rawToken;
+            settings.GitHubSessionCookies = rawCookies;
+        }
     }
 
     public AppSettings? ImportFromFile(string sourceFilePath)
     {
         var json = File.ReadAllText(sourceFilePath);
-        return JsonSerializer.Deserialize<AppSettings>(json, JsonOptions);
+        var loaded = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions);
+        if (loaded is not null)
+        {
+            loaded.GitHubUsername ??= string.Empty;
+            loaded.GitHubPersonalAccessToken = GitHubAuthHelper.Unprotect(loaded.GitHubPersonalAccessToken);
+            loaded.GitHubSessionCookies = GitHubAuthHelper.Unprotect(loaded.GitHubSessionCookies);
+        }
+        return loaded;
     }
 }
