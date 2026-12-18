@@ -955,21 +955,46 @@ public sealed class MainViewModel : ObservableObject
 
     private void RefreshRecommendedCategories()
     {
-        var current = SelectedRecommendedCategory;
-        RecommendedCategories.Clear();
-        RecommendedCategories.Add("All Categories");
-        foreach (var cat in RecommendedApps.Select(r => r.Category).Where(c => !string.IsNullOrWhiteSpace(c)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(c => c))
-            RecommendedCategories.Add(cat);
+        var current = string.IsNullOrWhiteSpace(SelectedRecommendedCategory)
+            ? "All Categories"
+            : SelectedRecommendedCategory;
 
-        if (!RecommendedCategories.Contains(current))
+        var desired = new List<string> { "All Categories" };
+        desired.AddRange(
+            RecommendedApps
+                .Select(r => r.Category)
+                .Where(c => !string.IsNullOrWhiteSpace(c))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(c => c));
+
+        // Only rebuild the ComboBox ItemsSource when the category list actually changed;
+        // otherwise WPF's ComboBox clears SelectedItem -> null on Reset.
+        if (!RecommendedCategories.SequenceEqual(desired, StringComparer.Ordinal))
+        {
+            RecommendedCategories.Clear();
+            foreach (var cat in desired)
+                RecommendedCategories.Add(cat);
+
+            var target = desired.Contains(current, StringComparer.Ordinal)
+                ? current
+                : "All Categories";
+
+            // Always restore SelectedRecommendedCategory because ComboBox pushes null during Clear().
+            SelectedRecommendedCategory = target;
+        }
+        else if (string.IsNullOrWhiteSpace(SelectedRecommendedCategory))
+        {
             SelectedRecommendedCategory = "All Categories";
+        }
     }
 
     private bool FilterRecommended(object obj)
     {
         if (obj is not RecommendedAppItem r) return false;
         if (ShowOnlyMissingRecommended && r.IsInstalled) return false;
-        if (SelectedRecommendedCategory != "All Categories" && !r.Category.Equals(SelectedRecommendedCategory, StringComparison.OrdinalIgnoreCase))
+        if (!string.IsNullOrWhiteSpace(SelectedRecommendedCategory) &&
+            SelectedRecommendedCategory != "All Categories" &&
+            !r.Category.Equals(SelectedRecommendedCategory, StringComparison.OrdinalIgnoreCase))
             return false;
         if (!string.IsNullOrWhiteSpace(RecommendedSearchText))
         {
@@ -1865,7 +1890,6 @@ public sealed class MainViewModel : ObservableObject
 
         _settingsService.Save(Settings);
         RefreshRecommendedCategories();
-        RecommendedView.Refresh();
         NotifyCountersChanged();
         StatusMessage = $"Permanently removed '{item.Name}' from Recommended Setup (use 'Restore Deleted' anytime to bring defaults back).";
         Log("INFO", "Recommended", StatusMessage);
@@ -2777,7 +2801,9 @@ public sealed class MainViewModel : ObservableObject
         if (ShowOnlyProposedDrivers && d.Status != DriverUpdateStatus.UpdateProposed)
             return false;
 
-        if (SelectedDriverClass != "All Classes" && !d.DeviceClass.Equals(SelectedDriverClass, StringComparison.OrdinalIgnoreCase))
+        if (!string.IsNullOrWhiteSpace(SelectedDriverClass) &&
+            SelectedDriverClass != "All Classes" &&
+            !d.DeviceClass.Equals(SelectedDriverClass, StringComparison.OrdinalIgnoreCase))
             return false;
 
         if (!string.IsNullOrWhiteSpace(DriverSearchText))
