@@ -3502,8 +3502,36 @@ public sealed class MainViewModel : ObservableObject
             if (!silent)
                 StatusMessage = "Scanning %APPDATA%, %LOCALAPPDATA%, Documents, install folders, Registry & backup folder...";
 
-            var appsSnapshot = MonitoredApps.ToList();
-            var scanned = await Task.Run(() => _configBackupService.ScanAllConfigs(appsSnapshot, Settings));
+            // Ensure Recommended Setup detection has run at least once so installed apps like Discord, Steam,
+            // 7-Zip, Firefox, Brave, LibreWolf, etc. are ALWAYS included even before a full App Scan runs!
+            if (_cachedRegistryApps.Count == 0)
+                await SyncRecommendedStateAsync(forceFreshRegistry: true);
+
+            // Merge MonitoredApps + all installed RecommendedApps (deduplicated cleanly by normalized name/ID)
+            var combinedApps = new List<AppEntry>();
+            var seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var app in MonitoredApps.ToList())
+            {
+                var key = KnownAppsResolver.NormalizeAppName(app.Name);
+                if (seenKeys.Add(key))
+                    combinedApps.Add(app);
+            }
+
+            foreach (var rec in RecommendedApps.Where(r => r.IsInstalled).ToList())
+            {
+                var key = KnownAppsResolver.NormalizeAppName(rec.Name);
+                if (seenKeys.Add(key))
+                {
+                    var asEntry = rec.ToAppEntry();
+                    if (!string.IsNullOrWhiteSpace(rec.CurrentOrTargetFolder) && Directory.Exists(rec.CurrentOrTargetFolder))
+                        asEntry.InstallPath = rec.CurrentOrTargetFolder;
+                    asEntry.InstalledVersion = rec.InstalledVersion;
+                    combinedApps.Add(asEntry);
+                }
+            }
+
+            var scanned = await Task.Run(() => _configBackupService.ScanAllConfigs(combinedApps, Settings));
 
             // Preserve any user checkbox selections across rescans
             var previouslySelected = new HashSet<string>(

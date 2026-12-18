@@ -114,6 +114,31 @@ public sealed class ConfigBackupService
         new() { MatchPattern = @"Bloodborne PC", Paths = new[] { @"%INSTALLDIR%\user", @"%APPDATA%\shadPS4" } },
         new() { MatchPattern = @"VODKA", Paths = new[] { @"%APPDATA%\vodka", @"%LOCALAPPDATA%\vodka", @"%INSTALLDIR%\config.toml", @"%INSTALLDIR%\config.json" } },
         new() { MatchPattern = @"BSManager", Paths = new[] { @"%APPDATA%\bs-manager" } },
+        new()
+        {
+            MatchPattern = @"^Discord$|Discord",
+            Paths = new[]
+            {
+                @"%APPDATA%\discord\settings.json",
+                @"%APPDATA%\BetterDiscord\data",
+                @"%APPDATA%\BetterDiscord\plugins",
+                @"%APPDATA%\BetterDiscord\themes",
+                @"%APPDATA%\Vencord\settings",
+                @"%APPDATA%\Equicord\settings"
+            }
+        },
+        new()
+        {
+            MatchPattern = @"^Steam$",
+            Paths = new[]
+            {
+                @"%PROGRAMFILES(X86)%\Steam\config\config.vdf",
+                @"%PROGRAMFILES(X86)%\Steam\config\DialogConfig.vdf",
+                @"%INSTALLDIR%\config\config.vdf",
+                @"%INSTALLDIR%\config\DialogConfig.vdf"
+            },
+            RegistryKeys = new[] { @"HKCU\Software\Valve\Steam" }
+        },
 
         // ==================== MANUAL EXPORT REQUIRED (Shows "Manual Export" Badge) ====================
         new()
@@ -185,9 +210,9 @@ public sealed class ConfigBackupService
         },
         new()
         {
-            MatchPattern = @"Discord|Spotify|Notion|Telegram|Steam\b|Epic Games|GOG GALAXY|Battle\.net|EA app|Ubisoft Connect|Rockstar Games|NVIDIA App|Proton VPN|Mullvad VPN|Bitdefender|Malwarebytes|PS Remote Play",
+            MatchPattern = @"Spotify|Notion|Telegram|Epic Games|GOG GALAXY|Battle\.net|EA app|Ubisoft Connect|Rockstar Games|NVIDIA App|Proton VPN|Mullvad VPN|Bitdefender|Malwarebytes|PS Remote Play",
             Kind = ConfigBackupKind.ManualExportRequired,
-            ManualInstructions = "Account/cloud-synced app (sign in after reinstall to restore settings). Export any local macros, Steam userdata, or custom antivirus exclusions manually if needed, then click 'Mark Done'."
+            ManualInstructions = "Account/cloud-synced app (sign in after reinstall to restore settings). Export any local macros or custom rules manually if needed, then click '✓' to mark as done."
         },
         new()
         {
@@ -242,17 +267,26 @@ public sealed class ConfigBackupService
         // 1. Discover live config files/folders + HKCU registry keys
         if (entry.Kind != ConfigBackupKind.NoConfigNeeded)
         {
+            var seenFull = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
             if (rule is not null && (rule.Paths.Length > 0 || rule.RegistryKeys.Length > 0))
             {
                 foreach (var tokenPath in rule.Paths)
                 {
                     var expanded = ExpandTokens(tokenPath, app.InstallPath);
                     if (string.IsNullOrWhiteSpace(expanded)) continue;
-                    if (Directory.Exists(expanded) || File.Exists(expanded))
+                    if ((Directory.Exists(expanded) || File.Exists(expanded)) && seenFull.Add(expanded))
                     {
                         entry.DetectedLiveTokenPaths.Add(tokenPath);
                         entry.DetectedLiveFullPaths.Add(expanded);
                     }
+                }
+
+                // Special dynamic discovery for Steam: resolve SteamPath from HKCU\Software\Valve\Steam
+                // and include config.vdf + every userdata\<id>\config folder (non-Steam shortcuts, launch options, controller configs!)
+                if (Regex.IsMatch(app.Name, @"^Steam$", RegexOptions.IgnoreCase))
+                {
+                    DiscoverSteamConfigs(app.InstallPath, entry, seenFull);
                 }
 
                 foreach (var regKey in rule.RegistryKeys)
@@ -822,6 +856,58 @@ public sealed class ConfigBackupService
         }
     }
 
+    private static void DiscoverSteamConfigs(string? installPath, ConfigBackupEntry entry, HashSet<string> seenFull)
+    {
+        string? steamRoot = null;
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam");
+            var regPath = key?.GetValue("SteamPath")?.ToString()?.Replace('/', '\\');
+            if (!string.IsNullOrWhiteSpace(regPath) && Directory.Exists(regPath))
+                steamRoot = regPath.TrimEnd('\\');
+        }
+        catch { }
+
+        if (string.IsNullOrWhiteSpace(steamRoot) && !string.IsNullOrWhiteSpace(installPath) && Directory.Exists(installPath))
+            steamRoot = installPath.TrimEnd('\\');
+
+        if (string.IsNullOrWhiteSpace(steamRoot))
+        {
+            var def = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Steam");
+            if (Directory.Exists(def)) steamRoot = def;
+        }
+
+        if (string.IsNullOrWhiteSpace(steamRoot)) return;
+
+        foreach (var cfgFile in new[] { "config.vdf", "DialogConfig.vdf" })
+        {
+            var full = Path.Combine(steamRoot, "config", cfgFile);
+            if (File.Exists(full) && seenFull.Add(full))
+            {
+                entry.DetectedLiveTokenPaths.Add(ToPortableTokenPath(full, null));
+                entry.DetectedLiveFullPaths.Add(full);
+            }
+        }
+
+        var userdataDir = Path.Combine(steamRoot, "userdata");
+        if (Directory.Exists(userdataDir))
+        {
+            try
+            {
+                foreach (var userDir in Directory.EnumerateDirectories(userdataDir))
+                {
+                    var userConfigDir = Path.Combine(userDir, "config");
+                    if (Directory.Exists(userConfigDir) && seenFull.Add(userConfigDir))
+                    {
+                        entry.DetectedLiveTokenPaths.Add(ToPortableTokenPath(userConfigDir, null));
+                        entry.DetectedLiveFullPaths.Add(userConfigDir);
+                    }
+                }
+            }
+            catch { }
+        }
+    }
+
     public static string? ExpandTokens(string tokenPath, string? installPath)
     {
         if (string.IsNullOrWhiteSpace(tokenPath)) return null;
@@ -837,6 +923,7 @@ public sealed class ConfigBackupService
         tokenPath = Regex.Replace(tokenPath, "%USERPROFILE%", Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), RegexOptions.IgnoreCase);
         tokenPath = Regex.Replace(tokenPath, "%DOCUMENTS%", Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), RegexOptions.IgnoreCase);
         tokenPath = Regex.Replace(tokenPath, "%PROGRAMDATA%", Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), RegexOptions.IgnoreCase);
+        tokenPath = Regex.Replace(tokenPath, @"%PROGRAMFILES\(X86\)%", Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), RegexOptions.IgnoreCase);
         tokenPath = Regex.Replace(tokenPath, "%PROGRAMFILES%", Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), RegexOptions.IgnoreCase);
 
         return Environment.ExpandEnvironmentVariables(tokenPath);
@@ -851,6 +938,7 @@ public sealed class ConfigBackupService
             (Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "%DOCUMENTS%"),
             (Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "%USERPROFILE%"),
             (Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "%PROGRAMDATA%"),
+            (Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "%PROGRAMFILES(X86)%"),
             (Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "%PROGRAMFILES%")
         };
 
